@@ -1,7 +1,14 @@
+import { Canvas, Components, Properties } from "./components/index";
+import "./index.css";
+
 function App() {
   return (
     <>
-      <h1>Hello</h1>
+      <div id="Main-Div">
+        <Canvas />
+        <Components />
+        <Properties />
+      </div>
     </>
   );
 }
