@@ -1,0 +1,8 @@
+#Main-Div {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  height: 100vh;
+  justify-content: space-between;
+  align-content: stretch;
+}
