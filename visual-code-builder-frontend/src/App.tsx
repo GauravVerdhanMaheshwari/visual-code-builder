@@ -1,8 +1,15 @@
+import { useState } from "react";
+import { Canvas, Properties, Components } from "./components";
+
 function App() {
+  const [components, setComponents] = useState({});
+
   return (
     <>
-      <div>
-        <h1 className="text-3xl font-bold bg-red-500">HELLO WORLD</h1>
+      <div className="flex flex-row h-screen bg-gray-100 gap-4 p-4">
+        <Components setComponents={setComponents} />
+        <Canvas components={components} />
+        <Properties UpdateComponents={setComponents} components={components} />
       </div>
     </>
   );
