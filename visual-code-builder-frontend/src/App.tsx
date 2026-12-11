@@ -32,6 +32,7 @@ export default function App() {
   const statusMessage = useEditorStore((s) => s.statusMessage);
   const pastCount = useEditorStore((s) => s.past.length);
   const futureCount = useEditorStore((s) => s.future.length);
+  const newProject = useEditorStore((s) => s.newProject);
 
   const setSelectedId = useEditorStore((s) => s.setSelectedId);
   const setIsPreview = useEditorStore((s) => s.setIsPreview);
@@ -282,6 +283,15 @@ export default function App() {
             >
               Reset
             </button>
+
+            <button
+              type="button"
+              onClick={newProject}
+              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              New
+            </button>
+
             <button
               type="button"
               onClick={() => setIsPreview(true)}

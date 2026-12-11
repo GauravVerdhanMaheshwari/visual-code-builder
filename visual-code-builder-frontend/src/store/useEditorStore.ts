@@ -41,6 +41,7 @@ interface EditorState {
   setProjectName: (name: string) => void;
   clearStatus: () => void;
 
+  newProject: () => void;
   addComponent: (type: ComponentType, parentId?: string | null) => void;
   moveComponent: (sourceNodeId: string, dropTargetId: string) => void;
   updateNodeProps: (id: string, patch: Partial<ComponentNode["props"]>) => void;
@@ -89,6 +90,34 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setIsPreview: (preview) => set({ isPreview: preview }),
   setPreviewViewport: (previewViewport) => set({ previewViewport }),
   clearStatus: () => set({ statusMessage: null }),
+
+  newProject: () => {
+    const blank: ProjectDocument = {
+      id: `proj-${crypto.randomUUID().slice(0, 8)}`,
+      name: "Untitled Project",
+      root: {
+        id: "root-section",
+        type: "section",
+        props: {
+          backgroundColor: "#ffffff",
+          color: "#0f172a",
+        },
+        layout: {
+          mode: "flex",
+          direction: "column",
+          gap: 16,
+          padding: 32,
+        },
+        children: [],
+      },
+    };
+    set((state) =>
+      commitProjectChange(state, blank, {
+        selectedId: blank.root.id,
+        statusMessage: "Created a new blank project.",
+      }),
+    );
+  },
 
   setProjectName: (name) =>
     set((state) =>
