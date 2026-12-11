@@ -46,6 +46,9 @@ export default function App() {
   const loadSavedProject = useEditorStore((s) => s.loadSavedProject);
   const importProjectJson = useEditorStore((s) => s.importProjectJson);
   const resetProject = useEditorStore((s) => s.resetProject);
+  const copiedNode = useEditorStore((s) => s.copiedNode);
+  const copySelectedNode = useEditorStore((s) => s.copySelectedNode);
+  const pasteNode = useEditorStore((s) => s.pasteNode);
 
   // Small activation distance prevents accidental drags when clicking to select
   const sensors = useSensors(
@@ -66,7 +69,13 @@ export default function App() {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
 
-      if (e.key.toLowerCase() === "z" && !e.shiftKey) {
+      if (e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        copySelectedNode();
+      } else if (e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        pasteNode();
+      } else if (e.key.toLowerCase() === "z" && !e.shiftKey) {
         e.preventDefault();
         undo();
       } else if (
@@ -241,6 +250,24 @@ export default function App() {
             >
               Redo
             </button>
+
+            <button
+              type="button"
+              onClick={copySelectedNode}
+              disabled={!selectedId || selectedId === project.root.id}
+              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              Copy
+            </button>
+            <button
+              type="button"
+              onClick={pasteNode}
+              disabled={!copiedNode}
+              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              Paste
+            </button>
+
             <button
               type="button"
               onClick={saveProject}

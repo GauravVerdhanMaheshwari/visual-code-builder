@@ -267,3 +267,11 @@ export function getNodePath(
   }
   return [];
 }
+
+export function cloneNodeWithNewIds(node: ComponentNode): ComponentNode {
+  return {
+    ...structuredClone(node),
+    id: `${node.type}-${crypto.randomUUID().slice(0, 8)}`,
+    children: node.children.map(cloneNodeWithNewIds),
+  };
+}

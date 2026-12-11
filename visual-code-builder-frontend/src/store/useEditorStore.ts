@@ -11,7 +11,9 @@ import {
   saveProjectToStorage,
 } from "../utils/persistence";
 import {
+  cloneNodeWithNewIds,
   createNode,
+  findNodeById,
   deleteNodeFromTree,
   insertNodeIntoTree,
   moveNodeInTree,
@@ -58,6 +60,10 @@ interface EditorState {
   loadSavedProject: () => void;
   importProjectJson: (rawText: string) => void;
   resetProject: () => void;
+
+  copiedNode: ComponentNode | null;
+  copySelectedNode: () => void;
+  pasteNode: () => void;
 }
 
 function commitProjectChange(
@@ -259,6 +265,47 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         selectedId: fresh.root.id,
         statusMessage: "Reset to starter template.",
       }),
+    );
+  },
+
+  copiedNode: null,
+
+  copySelectedNode: () => {
+    const { project, selectedId } = get();
+    if (!selectedId || selectedId === project.root.id) return;
+    const target = findNodeById(project.root, selectedId);
+    if (!target) return;
+    set({
+      copiedNode: structuredClone(target),
+      statusMessage: `Copied ${target.type}.`,
+    });
+  },
+
+  pasteNode: () => {
+    const { project, selectedId, copiedNode } = get();
+    if (!copiedNode) return;
+
+    const selectedNode = findNodeById(project.root, selectedId);
+    const targetParentId =
+      selectedNode &&
+      (selectedNode.type === "container" || selectedNode.type === "section")
+        ? selectedNode.id
+        : project.root.id;
+
+    const pasted = cloneNodeWithNewIds(copiedNode);
+
+    set((state) =>
+      commitProjectChange(
+        state,
+        {
+          ...state.project,
+          root: insertNodeIntoTree(state.project.root, targetParentId, pasted),
+        },
+        {
+          selectedId: pasted.id,
+          statusMessage: `Pasted ${pasted.type} into ${targetParentId}.`,
+        },
+      ),
     );
   },
 }));
