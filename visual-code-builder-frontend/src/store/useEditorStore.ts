@@ -99,6 +99,7 @@ interface EditorState {
   setActivePage: (pageId: string) => void;
   addPage: () => void;
   renamePage: (pageId: string, name: string, path?: string) => void;
+  deletePage: (pageId: string) => void;
 
   addLogicNode: (kind: LogicNodeKind) => void;
   setLogicGraph: (nodes: LogicFlowNode[], edges: LogicFlowEdge[]) => void;
@@ -256,6 +257,37 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return commitProjectChange(state, {
         ...state.project,
         pages: nextPages,
+      });
+    }),
+
+  deletePage: (pageId) =>
+    set((state) => {
+      if (state.project.pages.length <= 1) {
+        return {
+          statusMessage: "At least one page is required in a project.",
+        };
+      }
+
+      const remainingPages = state.project.pages.filter((p) => p.id !== pageId);
+      if (remainingPages.length === state.project.pages.length) return state;
+
+      const nextActivePage =
+        state.project.activePageId === pageId
+          ? remainingPages[0]
+          : (remainingPages.find((p) => p.id === state.project.activePageId) ??
+            remainingPages[0]);
+
+      const nextProject: ProjectDocument = {
+        ...state.project,
+        pages: remainingPages,
+        activePageId: nextActivePage.id,
+        root: nextActivePage.root,
+      };
+
+      return commitProjectChange(state, nextProject, {
+        selectedId: nextActivePage.root.id,
+        selectedIds: [nextActivePage.root.id],
+        statusMessage: `Deleted page and switched to "${nextActivePage.name}".`,
       });
     }),
 

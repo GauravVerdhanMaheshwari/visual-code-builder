@@ -28,6 +28,8 @@ export default function App() {
   const [activeDragLabel, setActiveDragLabel] = useState<string | null>(null);
   const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
+  const [isToolbarExpanded, setIsToolbarExpanded] = useState(false);
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
 
   const project = useEditorStore((s) => s.project);
   const selectedId = useEditorStore((s) => s.selectedId);
@@ -47,6 +49,7 @@ export default function App() {
   const setActivePage = useEditorStore((s) => s.setActivePage);
   const addPage = useEditorStore((s) => s.addPage);
   const renamePage = useEditorStore((s) => s.renamePage);
+  const deletePage = useEditorStore((s) => s.deletePage);
   const newProject = useEditorStore((s) => s.newProject);
   const addComponent = useEditorStore((s) => s.addComponent);
   const moveComponent = useEditorStore((s) => s.moveComponent);
@@ -270,185 +273,269 @@ export default function App() {
       onDragEnd={handleDragEnd}
     >
       <div className="flex h-screen flex-col bg-slate-100 text-slate-900">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="font-bold tracking-tight text-slate-900 shrink-0">
-              VisualForge
+        {isHeaderCollapsed ? (
+          <div className="flex h-8 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 text-xs">
+            <span className="font-semibold text-slate-700">
+              VisualForge — {project.name} ({activePage?.name})
             </span>
-            <span className="text-xs text-slate-400">/</span>
-            <input
-              type="text"
-              value={project.name}
-              onChange={(e) => setProjectName(e.target.value)}
-              aria-label="Project Name"
-              className="rounded border border-transparent px-1.5 py-0.5 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:outline-none truncate max-w-32"
-            />
-            <select
-              value={project.activePageId}
-              onChange={(e) => setActivePage(e.target.value)}
-              aria-label="Active Page"
-              className="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700"
-            >
-              {project.pages.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.path})
-                </option>
-              ))}
-            </select>
-            {activePage && (
-              <input
-                type="text"
-                value={activePage.name}
-                onChange={(e) => renamePage(activePage.id, e.target.value)}
-                aria-label="Active Page Name"
-                placeholder="Page name"
-                className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none w-24"
-              />
-            )}
-            <button
-              type="button"
-              onClick={addPage}
-              className="rounded border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
-            >
-              + Page
-            </button>
-
-            <div className="ml-1 flex rounded border border-slate-300 bg-slate-100 p-0.5 text-xs shrink-0">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setEditorMode("design")}
-                className={`rounded px-2 py-0.5 font-medium ${
-                  editorMode === "design"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
+                onClick={() => setIsPreview(true)}
+                className="rounded bg-blue-600 px-2 py-0.5 font-medium text-white hover:bg-blue-700"
               >
-                Design
+                Preview
               </button>
               <button
                 type="button"
-                onClick={() => setEditorMode("logic")}
-                className={`rounded px-2 py-0.5 font-medium ${
-                  editorMode === "logic"
-                    ? "bg-white text-slate-900 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
+                onClick={() => setIsHeaderCollapsed(false)}
+                className="rounded border border-slate-300 px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
               >
-                Logic
+                Expand Header
               </button>
             </div>
+          </div>
+        ) : (
+          <header className="shrink-0 border-b border-slate-200 bg-white">
+            {/* Primary Compact Row */}
+            <div className="flex h-11 items-center justify-between gap-2 px-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-bold tracking-tight text-slate-900 shrink-0">
+                  VisualForge
+                </span>
+                <span className="text-xs text-slate-400">/</span>
+                <input
+                  type="text"
+                  value={project.name}
+                  onChange={(e) => setProjectName(e.target.value)}
+                  aria-label="Project Name"
+                  className="rounded border border-transparent px-1.5 py-0.5 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:outline-none truncate max-w-36"
+                />
 
-            {statusMessage && (
-              <span className="text-xs text-blue-700 bg-blue-50 px-2 py-0.5 rounded truncate">
-                {statusMessage}
-              </span>
+                {/* Page Controls */}
+                <div className="flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5">
+                  <select
+                    value={project.activePageId}
+                    onChange={(e) => setActivePage(e.target.value)}
+                    aria-label="Active Page"
+                    className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+                  >
+                    {project.pages.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.path})
+                      </option>
+                    ))}
+                  </select>
+                  {activePage && (
+                    <input
+                      type="text"
+                      value={activePage.name}
+                      onChange={(e) =>
+                        renamePage(activePage.id, e.target.value)
+                      }
+                      aria-label="Active Page Name"
+                      placeholder="Page name"
+                      className="w-24 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={addPage}
+                    title="Add page"
+                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    + Page
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => activePage && deletePage(activePage.id)}
+                    disabled={project.pages.length <= 1}
+                    title="Delete current page"
+                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    Delete Page
+                  </button>
+                </div>
+
+                {/* Mode Switcher */}
+                <div className="flex rounded border border-slate-300 bg-slate-100 p-0.5 text-xs shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode("design")}
+                    className={`rounded px-2 py-0.5 font-medium ${
+                      editorMode === "design"
+                        ? "bg-white text-slate-900 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Design
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode("logic")}
+                    className={`rounded px-2 py-0.5 font-medium ${
+                      editorMode === "logic"
+                        ? "bg-white text-slate-900 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Logic
+                  </button>
+                </div>
+
+                {statusMessage && (
+                  <span className="text-xs text-blue-700 bg-blue-50 px-2 py-0.5 rounded truncate">
+                    {statusMessage}
+                  </span>
+                )}
+              </div>
+
+              {/* Right Quick Actions & Collapse Toggles */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={undo}
+                  disabled={pastCount === 0}
+                  className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  onClick={redo}
+                  disabled={futureCount === 0}
+                  className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+                >
+                  Redo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsToolbarExpanded((prev) => !prev)}
+                  className={`rounded border px-2.5 py-1 text-xs font-medium ${
+                    isToolbarExpanded
+                      ? "border-blue-300 bg-blue-50 text-blue-700"
+                      : "border-slate-300 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {isToolbarExpanded ? "Hide Tools ▲" : "Tools ▼"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsPreview(true)}
+                  className="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsHeaderCollapsed(true)}
+                  title="Collapse header"
+                  className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  ▲
+                </button>
+              </div>
+            </div>
+
+            {/* Collapsible Secondary Toolbar */}
+            {isToolbarExpanded && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Clipboard:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copySelectedNode("subtree")}
+                    disabled={
+                      selectedIds.length === 0 ||
+                      (selectedIds.length === 1 &&
+                        selectedIds[0] === project.root.id)
+                    }
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={pasteNode}
+                    disabled={
+                      !copiedNode && copiedNodes.length === 0 && !copiedStyle
+                    }
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    Paste
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Project:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={saveProject}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={loadSavedProject}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Load
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Import JSON
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json,.json"
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleExportJson}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Export JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCodeCopied(false);
+                      setIsCodeModalOpen(true);
+                    }}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Export React
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetProject}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={newProject}
+                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    New
+                  </button>
+                </div>
+              </div>
             )}
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={undo}
-              disabled={pastCount === 0}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
-            >
-              Undo
-            </button>
-            <button
-              type="button"
-              onClick={redo}
-              disabled={futureCount === 0}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
-            >
-              Redo
-            </button>
-            <button
-              type="button"
-              onClick={() => copySelectedNode("subtree")}
-              disabled={
-                selectedIds.length === 0 ||
-                (selectedIds.length === 1 && selectedIds[0] === project.root.id)
-              }
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
-            >
-              Copy
-            </button>
-            <button
-              type="button"
-              onClick={pasteNode}
-              disabled={!copiedNode && copiedNodes.length === 0 && !copiedStyle}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
-            >
-              Paste
-            </button>
-            <button
-              type="button"
-              onClick={saveProject}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={loadSavedProject}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Load
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Import JSON
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={handleExportJson}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Export JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCodeCopied(false);
-                setIsCodeModalOpen(true);
-              }}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Export React
-            </button>
-            <button
-              type="button"
-              onClick={resetProject}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Reset
-            </button>
-            <button
-              type="button"
-              onClick={newProject}
-              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              New
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPreview(true)}
-              className="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
-            >
-              Preview
-            </button>
-          </div>
-        </header>
+          </header>
+        )}
 
         {editorMode === "logic" ? (
           <LogicEditor />
