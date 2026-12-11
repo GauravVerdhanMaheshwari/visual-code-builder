@@ -49,6 +49,7 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
   const isPreview = useEditorStore((s) => s.isPreview);
   const selectNode = useEditorStore((s) => s.selectNode);
   const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
+  const runLogicForTrigger = useEditorStore((s) => s.runLogicForTrigger);
 
   const isRoot = node.id === "root-section";
   const isContainer = node.type === "container" || node.type === "section";
@@ -97,6 +98,11 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
           <button
             type="button"
             style={style}
+            onClick={() => {
+              if (isPreview) {
+                runLogicForTrigger(node.props.text);
+              }
+            }}
             className="w-fit px-4 py-2 font-medium cursor-pointer"
           >
             {node.props.text ?? "Button"}

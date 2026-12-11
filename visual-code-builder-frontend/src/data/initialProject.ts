@@ -127,4 +127,31 @@ export const initialProject: ProjectDocument = {
     },
   ],
   root: homeRoot,
+  logicNodes: [
+    {
+      id: "logic-trigger-hero-btn",
+      position: { x: 60, y: 110 },
+      data: {
+        label: "On Click: Get Started",
+        kind: "trigger",
+      },
+    },
+    {
+      id: "logic-nav-about",
+      position: { x: 360, y: 110 },
+      data: {
+        label: "Navigate to About",
+        kind: "navigate",
+        targetPageId: "page-about",
+      },
+    },
+  ],
+  logicEdges: [
+    {
+      id: "edge-hero-btn-about",
+      source: "logic-trigger-hero-btn",
+      target: "logic-nav-about",
+      label: "click",
+    },
+  ],
 };

@@ -1,5 +1,7 @@
 import type {
   ComponentNode,
+  LogicFlowEdge,
+  LogicFlowNode,
   PageDocument,
   ProjectDocument,
 } from "../types/editor";
@@ -32,10 +34,72 @@ function isPageDocument(value: unknown): value is PageDocument {
   );
 }
 
+function normalizeLogicNodes(raw: unknown): LogicFlowNode[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((n): n is Record<string, unknown> =>
+      Boolean(n && typeof n === "object"),
+    )
+    .filter(
+      (n) =>
+        typeof n.id === "string" &&
+        typeof n.position === "object" &&
+        n.position !== null &&
+        typeof (n.position as Record<string, unknown>).x === "number" &&
+        typeof (n.position as Record<string, unknown>).y === "number" &&
+        typeof n.data === "object" &&
+        n.data !== null,
+    )
+    .map((n) => {
+      const pos = n.position as { x: number; y: number };
+      const data = n.data as Record<string, unknown>;
+      const kind =
+        data.kind === "navigate" || data.kind === "notify"
+          ? data.kind
+          : "trigger";
+      return {
+        id: n.id as string,
+        position: { x: pos.x, y: pos.y },
+        data: {
+          label: typeof data.label === "string" ? data.label : "Logic Node",
+          kind,
+          targetPageId:
+            typeof data.targetPageId === "string"
+              ? data.targetPageId
+              : undefined,
+          message: typeof data.message === "string" ? data.message : undefined,
+        },
+      };
+    });
+}
+
+function normalizeLogicEdges(raw: unknown): LogicFlowEdge[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((e): e is Record<string, unknown> =>
+      Boolean(e && typeof e === "object"),
+    )
+    .filter(
+      (e) =>
+        typeof e.id === "string" &&
+        typeof e.source === "string" &&
+        typeof e.target === "string",
+    )
+    .map((e) => ({
+      id: e.id as string,
+      source: e.source as string,
+      target: e.target as string,
+      label: typeof e.label === "string" ? e.label : undefined,
+    }));
+}
+
 export function normalizeProjectDocument(raw: unknown): ProjectDocument | null {
   if (!raw || typeof raw !== "object") return null;
   const doc = raw as Record<string, unknown>;
   if (typeof doc.id !== "string" || typeof doc.name !== "string") return null;
+
+  const logicNodes = normalizeLogicNodes(doc.logicNodes);
+  const logicEdges = normalizeLogicEdges(doc.logicEdges);
 
   if (
     Array.isArray(doc.pages) &&
@@ -55,6 +119,8 @@ export function normalizeProjectDocument(raw: unknown): ProjectDocument | null {
       activePageId: activePage.id,
       pages,
       root: activePage.root,
+      logicNodes,
+      logicEdges,
     };
   }
 
@@ -71,6 +137,8 @@ export function normalizeProjectDocument(raw: unknown): ProjectDocument | null {
       activePageId: fallbackPage.id,
       pages: [fallbackPage],
       root: doc.root,
+      logicNodes,
+      logicEdges,
     };
   }
 

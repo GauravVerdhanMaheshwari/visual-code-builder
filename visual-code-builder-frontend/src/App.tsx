@@ -10,6 +10,7 @@ import {
 } from "@dnd-kit/core";
 import { CanvasRenderer } from "./components/CanvasRenderer";
 import { ComponentLibrary } from "./components/ComponentLibrary";
+import { LogicEditor } from "./components/LogicEditor";
 import { PropertiesPanel } from "./components/PropertiesPanel";
 import { useEditorStore, type PreviewViewport } from "./store/useEditorStore";
 import type { ComponentType } from "./types/editor";
@@ -31,6 +32,7 @@ export default function App() {
   const project = useEditorStore((s) => s.project);
   const selectedId = useEditorStore((s) => s.selectedId);
   const selectedIds = useEditorStore((s) => s.selectedIds);
+  const editorMode = useEditorStore((s) => s.editorMode);
   const isPreview = useEditorStore((s) => s.isPreview);
   const previewViewport = useEditorStore((s) => s.previewViewport);
   const statusMessage = useEditorStore((s) => s.statusMessage);
@@ -38,11 +40,13 @@ export default function App() {
   const futureCount = useEditorStore((s) => s.future.length);
 
   const selectNode = useEditorStore((s) => s.selectNode);
+  const setEditorMode = useEditorStore((s) => s.setEditorMode);
   const setIsPreview = useEditorStore((s) => s.setIsPreview);
   const setPreviewViewport = useEditorStore((s) => s.setPreviewViewport);
   const setProjectName = useEditorStore((s) => s.setProjectName);
   const setActivePage = useEditorStore((s) => s.setActivePage);
   const addPage = useEditorStore((s) => s.addPage);
+  const renamePage = useEditorStore((s) => s.renamePage);
   const newProject = useEditorStore((s) => s.newProject);
   const addComponent = useEditorStore((s) => s.addComponent);
   const moveComponent = useEditorStore((s) => s.moveComponent);
@@ -58,10 +62,6 @@ export default function App() {
   const copySelectedNode = useEditorStore((s) => s.copySelectedNode);
   const pasteNode = useEditorStore((s) => s.pasteNode);
   const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
-  const renamePage = useEditorStore((s) => s.renamePage);
-  const activePage =
-    project.pages.find((p) => p.id === project.activePageId) ??
-    project.pages[0];
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -80,7 +80,10 @@ export default function App() {
 
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) {
-        if (e.key === "Delete" || e.key === "Backspace") {
+        if (
+          editorMode === "design" &&
+          (e.key === "Delete" || e.key === "Backspace")
+        ) {
           const primaryTarget =
             selectedId ??
             selectedIds.find((id) => id !== project.root.id) ??
@@ -114,6 +117,7 @@ export default function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    editorMode,
     copySelectedNode,
     pasteNode,
     undo,
@@ -124,6 +128,9 @@ export default function App() {
     project.root.id,
   ]);
 
+  const activePage =
+    project.pages.find((p) => p.id === project.activePageId) ??
+    project.pages[0];
   const selectedNode = findNodeById(project.root, selectedId);
 
   const handleAdd = (type: ComponentType) => {
@@ -232,6 +239,11 @@ export default function App() {
                 </option>
               ))}
             </select>
+            {statusMessage && (
+              <span className="ml-2 rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
+                {statusMessage}
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -269,7 +281,7 @@ export default function App() {
               value={project.name}
               onChange={(e) => setProjectName(e.target.value)}
               aria-label="Project Name"
-              className="rounded border border-transparent px-1.5 py-0.5 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:outline-none truncate max-w-36"
+              className="rounded border border-transparent px-1.5 py-0.5 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:outline-none truncate max-w-32"
             />
             <select
               value={project.activePageId}
@@ -283,7 +295,6 @@ export default function App() {
                 </option>
               ))}
             </select>
-
             {activePage && (
               <input
                 type="text"
@@ -291,10 +302,9 @@ export default function App() {
                 onChange={(e) => renamePage(activePage.id, e.target.value)}
                 aria-label="Active Page Name"
                 placeholder="Page name"
-                className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none w-28"
+                className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none w-24"
               />
             )}
-
             <button
               type="button"
               onClick={addPage}
@@ -302,6 +312,32 @@ export default function App() {
             >
               + Page
             </button>
+
+            <div className="ml-1 flex rounded border border-slate-300 bg-slate-100 p-0.5 text-xs shrink-0">
+              <button
+                type="button"
+                onClick={() => setEditorMode("design")}
+                className={`rounded px-2 py-0.5 font-medium ${
+                  editorMode === "design"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Design
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditorMode("logic")}
+                className={`rounded px-2 py-0.5 font-medium ${
+                  editorMode === "logic"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Logic
+              </button>
+            </div>
+
             {statusMessage && (
               <span className="text-xs text-blue-700 bg-blue-50 px-2 py-0.5 rounded truncate">
                 {statusMessage}
@@ -414,18 +450,22 @@ export default function App() {
           </div>
         </header>
 
-        <div className="flex flex-1 overflow-hidden">
-          <ComponentLibrary onAdd={handleAdd} />
-          <main
-            onClick={() => selectNode(null)}
-            className="flex-1 overflow-auto p-6"
-          >
-            <div className="mx-auto max-w-4xl rounded-lg bg-white shadow-sm border border-slate-200 overflow-hidden">
-              <CanvasRenderer node={project.root} />
-            </div>
-          </main>
-          <PropertiesPanel />
-        </div>
+        {editorMode === "logic" ? (
+          <LogicEditor />
+        ) : (
+          <div className="flex flex-1 overflow-hidden">
+            <ComponentLibrary onAdd={handleAdd} />
+            <main
+              onClick={() => selectNode(null)}
+              className="flex-1 overflow-auto p-6"
+            >
+              <div className="mx-auto max-w-4xl rounded-lg bg-white shadow-sm border border-slate-200 overflow-hidden">
+                <CanvasRenderer node={project.root} />
+              </div>
+            </main>
+            <PropertiesPanel />
+          </div>
+        )}
       </div>
 
       {isCodeModalOpen && (

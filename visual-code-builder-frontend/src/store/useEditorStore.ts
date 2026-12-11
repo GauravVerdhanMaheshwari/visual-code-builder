@@ -3,6 +3,9 @@ import { initialProject } from "../data/initialProject";
 import type {
   ComponentNode,
   ComponentType,
+  LogicFlowEdge,
+  LogicFlowNode,
+  LogicNodeKind,
   PageDocument,
   ProjectDocument,
 } from "../types/editor";
@@ -25,6 +28,7 @@ import {
 } from "../utils/tree";
 
 export type PreviewViewport = "desktop" | "tablet" | "mobile";
+export type EditorMode = "design" | "logic";
 export type SelectiveCopyMode = "subtree" | "self-only" | "style-only";
 export type SelectiveDeleteMode = "node" | "children-only" | "reset-style";
 
@@ -72,6 +76,7 @@ interface EditorState {
   future: ProjectDocument[];
   selectedId: string | null;
   selectedIds: string[];
+  editorMode: EditorMode;
   isPreview: boolean;
   previewViewport: PreviewViewport;
   statusMessage: string | null;
@@ -85,6 +90,7 @@ interface EditorState {
 
   setSelectedId: (id: string | null) => void;
   selectNode: (id: string | null, opts?: { multi?: boolean }) => void;
+  setEditorMode: (mode: EditorMode) => void;
   setIsPreview: (preview: boolean) => void;
   setPreviewViewport: (viewport: PreviewViewport) => void;
   setProjectName: (name: string) => void;
@@ -93,6 +99,14 @@ interface EditorState {
   setActivePage: (pageId: string) => void;
   addPage: () => void;
   renamePage: (pageId: string, name: string, path?: string) => void;
+
+  addLogicNode: (kind: LogicNodeKind) => void;
+  setLogicGraph: (nodes: LogicFlowNode[], edges: LogicFlowEdge[]) => void;
+  updateLogicNodeData: (
+    nodeId: string,
+    patch: Partial<LogicFlowNode["data"]>,
+  ) => void;
+  runLogicForTrigger: (triggerLabelHint?: string) => void;
 
   newProject: () => void;
   addComponent: (type: ComponentType, parentId?: string | null) => void;
@@ -140,6 +154,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   future: [],
   selectedId: "hero-heading",
   selectedIds: ["hero-heading"],
+  editorMode: "design",
   isPreview: false,
   previewViewport: "desktop",
   statusMessage: null,
@@ -177,6 +192,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       };
     }),
 
+  setEditorMode: (editorMode) => set({ editorMode }),
   setIsPreview: (preview) => set({ isPreview: preview }),
   setPreviewViewport: (previewViewport) => set({ previewViewport }),
   clearStatus: () => set({ statusMessage: null }),
@@ -218,6 +234,131 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       });
     }),
 
+  renamePage: (pageId, name, path) =>
+    set((state) => {
+      const nextPages = state.project.pages.map((page) => {
+        if (page.id !== pageId) return page;
+        const slug =
+          name
+            .toLowerCase()
+            .trim()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "page";
+        const nextPath =
+          path !== undefined ? path : page.path === "/" ? "/" : `/${slug}`;
+        return {
+          ...page,
+          name,
+          path: nextPath,
+        };
+      });
+
+      return commitProjectChange(state, {
+        ...state.project,
+        pages: nextPages,
+      });
+    }),
+
+  addLogicNode: (kind) =>
+    set((state) => {
+      const count = state.project.logicNodes.length;
+      const id = `logic-${kind}-${crypto.randomUUID().slice(0, 6)}`;
+      const defaultPageId =
+        state.project.pages.find((p) => p.id !== state.project.activePageId)
+          ?.id ?? state.project.activePageId;
+
+      const labelMap: Record<LogicNodeKind, string> = {
+        trigger: "On Button Click",
+        navigate: "Navigate to Page",
+        notify: "Show Status Message",
+      };
+
+      const newNode: LogicFlowNode = {
+        id,
+        position: { x: 80 + (count % 4) * 180, y: 120 + (count % 3) * 110 },
+        data: {
+          label: labelMap[kind],
+          kind,
+          targetPageId: kind === "navigate" ? defaultPageId : undefined,
+          message:
+            kind === "notify" ? "Action triggered in preview!" : undefined,
+        },
+      };
+
+      return commitProjectChange(state, {
+        ...state.project,
+        logicNodes: [...state.project.logicNodes, newNode],
+      });
+    }),
+
+  setLogicGraph: (nodes, edges) =>
+    set((state) =>
+      commitProjectChange(state, {
+        ...state.project,
+        logicNodes: nodes,
+        logicEdges: edges,
+      }),
+    ),
+
+  updateLogicNodeData: (nodeId, patch) =>
+    set((state) => {
+      const nextNodes = state.project.logicNodes.map((n) =>
+        n.id === nodeId ? { ...n, data: { ...n.data, ...patch } } : n,
+      );
+      return commitProjectChange(state, {
+        ...state.project,
+        logicNodes: nextNodes,
+      });
+    }),
+
+  runLogicForTrigger: (triggerLabelHint) => {
+    const { project } = get();
+    const triggers = project.logicNodes.filter(
+      (n) => n.data.kind === "trigger",
+    );
+    if (triggers.length === 0) return;
+
+    const matchedTrigger =
+      (triggerLabelHint
+        ? triggers.find((t) =>
+            t.data.label.toLowerCase().includes(triggerLabelHint.toLowerCase()),
+          )
+        : undefined) ?? triggers[0];
+
+    const outgoingEdges = project.logicEdges.filter(
+      (e) => e.source === matchedTrigger.id,
+    );
+    const downstreamNodes = outgoingEdges
+      .map((edge) => project.logicNodes.find((n) => n.id === edge.target))
+      .filter((n): n is LogicFlowNode => Boolean(n));
+
+    for (const actionNode of downstreamNodes) {
+      if (actionNode.data.kind === "navigate" && actionNode.data.targetPageId) {
+        const targetPage = project.pages.find(
+          (p) => p.id === actionNode.data.targetPageId,
+        );
+        if (targetPage) {
+          set((state) => ({
+            project: {
+              ...state.project,
+              activePageId: targetPage.id,
+              root: targetPage.root,
+            },
+            statusMessage: `Logic: navigated to "${targetPage.name}".`,
+          }));
+          return;
+        }
+      }
+
+      if (actionNode.data.kind === "notify") {
+        set({
+          statusMessage: actionNode.data.message || "Logic action executed.",
+        });
+        return;
+      }
+    }
+  },
+
   newProject: () => {
     const root = createBlankRoot();
     const homePage: PageDocument = {
@@ -232,6 +373,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activePageId: homePage.id,
       pages: [homePage],
       root,
+      logicNodes: [],
+      logicEdges: [],
     };
     set((state) =>
       commitProjectChange(state, blank, {
@@ -579,29 +722,4 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }),
     );
   },
-
-  renamePage: (pageId, name, path) =>
-    set((state) => {
-      const nextPages = state.project.pages.map((page) => {
-        if (page.id !== pageId) return page;
-        const slug =
-          name
-            .toLowerCase()
-            .trim()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-+|-+$/g, "") || "page";
-        const nextPath =
-          path !== undefined ? path : page.path === "/" ? "/" : `/${slug}`;
-        return {
-          ...page,
-          name,
-          path: nextPath,
-        };
-      });
-
-      return commitProjectChange(state, {
-        ...state.project,
-        pages: nextPages,
-      });
-    }),
 }));
