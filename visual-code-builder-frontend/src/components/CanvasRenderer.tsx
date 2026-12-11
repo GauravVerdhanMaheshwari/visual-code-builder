@@ -1,12 +1,9 @@
 import React from "react";
+import { useEditorStore } from "../store/useEditorStore";
 import type { ComponentNode } from "../types/editor";
 
 interface CanvasRendererProps {
   node: ComponentNode;
-  selectedId: string | null;
-  isPreview: boolean;
-  onSelect: (id: string) => void;
-  onDelete: (id: string) => void;
 }
 
 function buildStyle(node: ComponentNode): React.CSSProperties {
@@ -45,20 +42,19 @@ function buildStyle(node: ComponentNode): React.CSSProperties {
   };
 }
 
-export const CanvasRenderer: React.FC<CanvasRendererProps> = ({
-  node,
-  selectedId,
-  isPreview,
-  onSelect,
-  onDelete,
-}) => {
+export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const isPreview = useEditorStore((s) => s.isPreview);
+  const setSelectedId = useEditorStore((s) => s.setSelectedId);
+  const deleteNode = useEditorStore((s) => s.deleteNode);
+
   const isSelected = !isPreview && selectedId === node.id;
   const style = buildStyle(node);
 
   const handleClick = (e: React.MouseEvent) => {
     if (isPreview) return;
     e.stopPropagation();
-    onSelect(node.id);
+    setSelectedId(node.id);
   };
 
   const selectionClasses = isPreview
@@ -114,14 +110,7 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({
         return (
           <div style={style} className="min-h-24 w-full">
             {node.children.map((child) => (
-              <CanvasRenderer
-                key={child.id}
-                node={child}
-                selectedId={selectedId}
-                isPreview={isPreview}
-                onSelect={onSelect}
-                onDelete={onDelete}
-              />
+              <CanvasRenderer key={child.id} node={child} />
             ))}
           </div>
         );
@@ -142,7 +131,7 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onDelete(node.id);
+            deleteNode(node.id);
           }}
           className="absolute -top-2.5 right-2 z-10 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-medium text-white shadow"
         >

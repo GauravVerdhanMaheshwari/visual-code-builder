@@ -1,18 +1,16 @@
-// src/components/PropertiesPanel.tsx
 import React from "react";
+import { useEditorStore } from "../store/useEditorStore";
 import type { ComponentNode, LayoutMode } from "../types/editor";
+import { findNodeById } from "../utils/tree";
 
-interface PropertiesPanelProps {
-  selectedNode: ComponentNode | null;
-  onUpdateProps: (patch: Partial<ComponentNode["props"]>) => void;
-  onUpdateLayout: (patch: Partial<ComponentNode["layout"]>) => void;
-}
+export const PropertiesPanel: React.FC = () => {
+  const root = useEditorStore((s) => s.project.root);
+  const selectedId = useEditorStore((s) => s.selectedId);
+  const updateNodeProps = useEditorStore((s) => s.updateNodeProps);
+  const updateNodeLayout = useEditorStore((s) => s.updateNodeLayout);
 
-export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
-  selectedNode,
-  onUpdateProps,
-  onUpdateLayout,
-}) => {
+  const selectedNode: ComponentNode | null = findNodeById(root, selectedId);
+
   if (!selectedNode) {
     return (
       <aside className="w-72 shrink-0 border-l border-slate-200 bg-white p-4 text-sm text-slate-500">
@@ -21,7 +19,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     );
   }
 
-  const { props, layout, type } = selectedNode;
+  const { id, props, layout, type } = selectedNode;
   const hasText =
     type === "heading" ||
     type === "paragraph" ||
@@ -44,7 +42,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <input
             type="text"
             value={props.text ?? ""}
-            onChange={(e) => onUpdateProps({ text: e.target.value })}
+            onChange={(e) => updateNodeProps(id, { text: e.target.value })}
             className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
           />
         </label>
@@ -57,7 +55,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             <input
               type="text"
               value={props.src ?? ""}
-              onChange={(e) => onUpdateProps({ src: e.target.value })}
+              onChange={(e) => updateNodeProps(id, { src: e.target.value })}
               className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
             />
           </label>
@@ -66,7 +64,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             <input
               type="text"
               value={props.alt ?? ""}
-              onChange={(e) => onUpdateProps({ alt: e.target.value })}
+              onChange={(e) => updateNodeProps(id, { alt: e.target.value })}
               className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
             />
           </label>
@@ -79,7 +77,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <input
             type="text"
             value={props.placeholder ?? ""}
-            onChange={(e) => onUpdateProps({ placeholder: e.target.value })}
+            onChange={(e) =>
+              updateNodeProps(id, { placeholder: e.target.value })
+            }
             className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
           />
         </label>
@@ -91,7 +91,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <input
             type="color"
             value={props.color ?? "#0f172a"}
-            onChange={(e) => onUpdateProps({ color: e.target.value })}
+            onChange={(e) => updateNodeProps(id, { color: e.target.value })}
             className="mt-1 h-8 w-full cursor-pointer rounded border border-slate-300"
           />
         </label>
@@ -100,7 +100,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <input
             type="color"
             value={props.backgroundColor ?? "#ffffff"}
-            onChange={(e) => onUpdateProps({ backgroundColor: e.target.value })}
+            onChange={(e) =>
+              updateNodeProps(id, { backgroundColor: e.target.value })
+            }
             className="mt-1 h-8 w-full cursor-pointer rounded border border-slate-300"
           />
         </label>
@@ -111,7 +113,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         <input
           type="number"
           value={props.fontSize ?? 16}
-          onChange={(e) => onUpdateProps({ fontSize: Number(e.target.value) })}
+          onChange={(e) =>
+            updateNodeProps(id, { fontSize: Number(e.target.value) })
+          }
           className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
         />
       </label>
@@ -126,7 +130,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             <select
               value={layout.mode}
               onChange={(e) =>
-                onUpdateLayout({ mode: e.target.value as LayoutMode })
+                updateNodeLayout(id, { mode: e.target.value as LayoutMode })
               }
               className="mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm bg-white"
             >
@@ -142,7 +146,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               <select
                 value={layout.direction ?? "column"}
                 onChange={(e) =>
-                  onUpdateLayout({
+                  updateNodeLayout(id, {
                     direction: e.target.value as "row" | "column",
                   })
                 }
@@ -163,7 +167,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 max={6}
                 value={layout.columns ?? 2}
                 onChange={(e) =>
-                  onUpdateLayout({ columns: Number(e.target.value) })
+                  updateNodeLayout(id, { columns: Number(e.target.value) })
                 }
                 className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
               />
@@ -178,7 +182,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   type="number"
                   value={layout.x ?? 0}
                   onChange={(e) =>
-                    onUpdateLayout({ x: Number(e.target.value) })
+                    updateNodeLayout(id, { x: Number(e.target.value) })
                   }
                   className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm"
                 />
@@ -189,7 +193,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   type="number"
                   value={layout.y ?? 0}
                   onChange={(e) =>
-                    onUpdateLayout({ y: Number(e.target.value) })
+                    updateNodeLayout(id, { y: Number(e.target.value) })
                   }
                   className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm"
                 />
@@ -204,7 +208,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 type="number"
                 value={layout.gap ?? 12}
                 onChange={(e) =>
-                  onUpdateLayout({ gap: Number(e.target.value) })
+                  updateNodeLayout(id, { gap: Number(e.target.value) })
                 }
                 className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm"
               />
@@ -215,7 +219,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 type="number"
                 value={layout.padding ?? 16}
                 onChange={(e) =>
-                  onUpdateLayout({ padding: Number(e.target.value) })
+                  updateNodeLayout(id, { padding: Number(e.target.value) })
                 }
                 className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm"
               />
