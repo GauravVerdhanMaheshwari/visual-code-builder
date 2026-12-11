@@ -138,3 +138,116 @@ export function deleteNodeFromTree(
       .map((child) => deleteNodeFromTree(child, targetId)),
   };
 }
+
+export function isDescendantOrSelf(
+  root: ComponentNode,
+  ancestorId: string,
+  targetId: string,
+): boolean {
+  const ancestor = findNodeById(root, ancestorId);
+  if (!ancestor) return false;
+  return findNodeById(ancestor, targetId) !== null;
+}
+
+function removeNodeWithExtract(
+  root: ComponentNode,
+  targetId: string,
+): { nextRoot: ComponentNode; removed: ComponentNode | null } {
+  if (root.id === targetId) {
+    return { nextRoot: root, removed: null }; // Root cannot be moved
+  }
+
+  let removed: ComponentNode | null = null;
+  const nextChildren: ComponentNode[] = [];
+
+  for (const child of root.children) {
+    if (child.id === targetId) {
+      removed = child;
+      continue;
+    }
+    const res = removeNodeWithExtract(child, targetId);
+    if (res.removed) {
+      removed = res.removed;
+    }
+    nextChildren.push(res.nextRoot);
+  }
+
+  return {
+    nextRoot: { ...root, children: nextChildren },
+    removed,
+  };
+}
+
+function insertBeforeTarget(
+  root: ComponentNode,
+  targetSiblingId: string,
+  nodeToInsert: ComponentNode,
+): { nextRoot: ComponentNode; inserted: boolean } {
+  const idx = root.children.findIndex((c) => c.id === targetSiblingId);
+  if (idx !== -1) {
+    const nextChildren = [...root.children];
+    nextChildren.splice(idx, 0, nodeToInsert);
+    return { nextRoot: { ...root, children: nextChildren }, inserted: true };
+  }
+
+  let inserted = false;
+  const nextChildren = root.children.map((child) => {
+    if (inserted) return child;
+    const res = insertBeforeTarget(child, targetSiblingId, nodeToInsert);
+    if (res.inserted) {
+      inserted = true;
+      return res.nextRoot;
+    }
+    return child;
+  });
+
+  return { nextRoot: { ...root, children: nextChildren }, inserted };
+}
+
+/**
+ * Moves an existing non-root node either into a container/section (`drop-{containerId}`)
+ * or right before another node (`node-{targetId}`).
+ */
+export function moveNodeInTree(
+  root: ComponentNode,
+  sourceNodeId: string,
+  dropTargetId: string,
+): ComponentNode {
+  if (sourceNodeId === root.id) return root;
+
+  // Case 1: Dropped onto a container/section droppable zone
+  if (dropTargetId.startsWith("drop-")) {
+    const targetParentId = dropTargetId.slice("drop-".length);
+    if (sourceNodeId === targetParentId) return root;
+    if (isDescendantOrSelf(root, sourceNodeId, targetParentId)) return root;
+
+    const { nextRoot: withoutSource, removed } = removeNodeWithExtract(
+      root,
+      sourceNodeId,
+    );
+    if (!removed) return root;
+    return insertNodeIntoTree(withoutSource, targetParentId, removed);
+  }
+
+  // Case 2: Dropped onto a specific node to reorder/place before it
+  if (dropTargetId.startsWith("node-")) {
+    const targetNodeId = dropTargetId.slice("node-".length);
+    if (sourceNodeId === targetNodeId || targetNodeId === root.id) return root;
+    if (isDescendantOrSelf(root, sourceNodeId, targetNodeId)) return root;
+
+    const { nextRoot: withoutSource, removed } = removeNodeWithExtract(
+      root,
+      sourceNodeId,
+    );
+    if (!removed) return root;
+
+    const { nextRoot: insertedRoot, inserted } = insertBeforeTarget(
+      withoutSource,
+      targetNodeId,
+      removed,
+    );
+    return inserted ? insertedRoot : root;
+  }
+
+  return root;
+}

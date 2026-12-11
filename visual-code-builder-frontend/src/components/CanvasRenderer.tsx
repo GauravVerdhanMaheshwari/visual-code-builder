@@ -1,4 +1,6 @@
 import React from "react";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
 import { useEditorStore } from "../store/useEditorStore";
 import type { ComponentNode } from "../types/editor";
 
@@ -48,20 +50,39 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
   const setSelectedId = useEditorStore((s) => s.setSelectedId);
   const deleteNode = useEditorStore((s) => s.deleteNode);
 
+  const isRoot = node.id === "root-section";
+  const isContainer = node.type === "container" || node.type === "section";
   const isSelected = !isPreview && selectedId === node.id;
   const style = buildStyle(node);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef: setDragRef,
+    transform,
+    isDragging,
+  } = useDraggable({
+    id: `node-${node.id}`,
+    disabled: isPreview || isRoot,
+    data: { source: "canvas", nodeId: node.id },
+  });
+
+  const { setNodeRef: setDropNodeRef, isOver: isOverNode } = useDroppable({
+    id: `node-${node.id}`,
+    disabled: isPreview || isRoot,
+  });
+
+  const { setNodeRef: setDropContainerRef, isOver: isOverContainer } =
+    useDroppable({
+      id: `drop-${node.id}`,
+      disabled: isPreview || !isContainer,
+    });
 
   const handleClick = (e: React.MouseEvent) => {
     if (isPreview) return;
     e.stopPropagation();
     setSelectedId(node.id);
   };
-
-  const selectionClasses = isPreview
-    ? ""
-    : isSelected
-      ? "ring-2 ring-blue-600 ring-offset-1 relative"
-      : "hover:ring-1 hover:ring-blue-400/70 relative";
 
   const renderInner = () => {
     switch (node.type) {
@@ -108,7 +129,15 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
       case "container":
       case "section":
         return (
-          <div style={style} className="min-h-24 w-full">
+          <div
+            ref={!isPreview ? setDropContainerRef : undefined}
+            style={style}
+            className={`min-h-24 w-full transition-colors ${
+              !isPreview && isOverContainer
+                ? "outline-2 outline-dashed outline-blue-500"
+                : ""
+            }`}
+          >
             {node.children.map((child) => (
               <CanvasRenderer key={child.id} node={child} />
             ))}
@@ -121,22 +150,52 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
     return renderInner();
   }
 
+  const wrapperStyle: React.CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    opacity: isDragging ? 0.45 : 1,
+  };
+
+  const selectionClasses = isSelected
+    ? "ring-2 ring-blue-600 ring-offset-1 relative"
+    : isOverNode
+      ? "ring-2 ring-emerald-500 relative"
+      : "hover:ring-1 hover:ring-blue-400/70 relative";
+
+  const setCombinedRef = (el: HTMLDivElement | null) => {
+    setDragRef(el);
+    setDropNodeRef(el);
+  };
+
   return (
     <div
+      ref={setCombinedRef}
+      style={wrapperStyle}
       onClick={handleClick}
       className={`group ${selectionClasses} transition-shadow`}
     >
-      {isSelected && node.id !== "root-section" && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            deleteNode(node.id);
-          }}
-          className="absolute -top-2.5 right-2 z-10 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-medium text-white shadow"
-        >
-          Delete
-        </button>
+      {!isRoot && (
+        <div className="absolute -top-2.5 right-2 z-10 flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <span
+            {...listeners}
+            {...attributes}
+            onClick={(e) => e.stopPropagation()}
+            className="cursor-grab active:cursor-grabbing rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-white shadow"
+          >
+            Drag
+          </span>
+          {isSelected && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                deleteNode(node.id);
+              }}
+              className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white shadow"
+            >
+              Delete
+            </button>
+          )}
+        </div>
       )}
       {renderInner()}
     </div>

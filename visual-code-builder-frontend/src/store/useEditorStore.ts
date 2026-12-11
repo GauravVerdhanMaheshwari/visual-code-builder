@@ -14,21 +14,27 @@ import {
   createNode,
   deleteNodeFromTree,
   insertNodeIntoTree,
+  moveNodeInTree,
   updateNodeInTree,
 } from "../utils/tree";
+
+export type PreviewViewport = "desktop" | "tablet" | "mobile";
 
 interface EditorState {
   project: ProjectDocument;
   selectedId: string | null;
   isPreview: boolean;
+  previewViewport: PreviewViewport;
   statusMessage: string | null;
 
   setSelectedId: (id: string | null) => void;
   setIsPreview: (preview: boolean) => void;
+  setPreviewViewport: (viewport: PreviewViewport) => void;
   setProjectName: (name: string) => void;
   clearStatus: () => void;
 
   addComponent: (type: ComponentType, parentId?: string | null) => void;
+  moveComponent: (sourceNodeId: string, dropTargetId: string) => void;
   updateNodeProps: (id: string, patch: Partial<ComponentNode["props"]>) => void;
   updateNodeLayout: (
     id: string,
@@ -46,10 +52,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   project: initialProject,
   selectedId: "hero-heading",
   isPreview: false,
+  previewViewport: "desktop",
   statusMessage: null,
 
   setSelectedId: (id) => set({ selectedId: id }),
   setIsPreview: (preview) => set({ isPreview: preview }),
+  setPreviewViewport: (previewViewport) => set({ previewViewport }),
   clearStatus: () => set({ statusMessage: null }),
 
   setProjectName: (name) =>
@@ -71,6 +79,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       statusMessage: null,
     }));
   },
+
+  moveComponent: (sourceNodeId, dropTargetId) =>
+    set((state) => ({
+      project: {
+        ...state.project,
+        root: moveNodeInTree(state.project.root, sourceNodeId, dropTargetId),
+      },
+      statusMessage: null,
+    })),
 
   updateNodeProps: (id, patch) =>
     set((state) => ({
