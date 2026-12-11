@@ -45,14 +45,14 @@ function buildStyle(node: ComponentNode): React.CSSProperties {
 }
 
 export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
-  const selectedId = useEditorStore((s) => s.selectedId);
+  const selectedIds = useEditorStore((s) => s.selectedIds);
   const isPreview = useEditorStore((s) => s.isPreview);
-  const setSelectedId = useEditorStore((s) => s.setSelectedId);
-  const deleteNode = useEditorStore((s) => s.deleteNode);
+  const selectNode = useEditorStore((s) => s.selectNode);
+  const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
 
   const isRoot = node.id === "root-section";
   const isContainer = node.type === "container" || node.type === "section";
-  const isSelected = !isPreview && selectedId === node.id;
+  const isSelected = !isPreview && selectedIds.includes(node.id);
   const style = buildStyle(node);
 
   const {
@@ -81,7 +81,7 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
   const handleClick = (e: React.MouseEvent) => {
     if (isPreview) return;
     e.stopPropagation();
-    setSelectedId(node.id);
+    selectNode(node.id, { multi: e.shiftKey || e.metaKey || e.ctrlKey });
   };
 
   const renderInner = () => {
@@ -188,7 +188,7 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                deleteNode(node.id);
+                selectiveDelete(node.id, "node");
               }}
               className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white shadow"
             >

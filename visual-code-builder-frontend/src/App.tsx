@@ -27,6 +27,7 @@ export default function App() {
 
   const project = useEditorStore((s) => s.project);
   const selectedId = useEditorStore((s) => s.selectedId);
+  const selectedIds = useEditorStore((s) => s.selectedIds);
   const isPreview = useEditorStore((s) => s.isPreview);
   const previewViewport = useEditorStore((s) => s.previewViewport);
   const statusMessage = useEditorStore((s) => s.statusMessage);
@@ -34,7 +35,7 @@ export default function App() {
   const futureCount = useEditorStore((s) => s.future.length);
   const newProject = useEditorStore((s) => s.newProject);
 
-  const setSelectedId = useEditorStore((s) => s.setSelectedId);
+  const selectNode = useEditorStore((s) => s.selectNode);
   const setIsPreview = useEditorStore((s) => s.setIsPreview);
   const setPreviewViewport = useEditorStore((s) => s.setPreviewViewport);
   const setProjectName = useEditorStore((s) => s.setProjectName);
@@ -47,6 +48,7 @@ export default function App() {
   const importProjectJson = useEditorStore((s) => s.importProjectJson);
   const resetProject = useEditorStore((s) => s.resetProject);
   const copiedNode = useEditorStore((s) => s.copiedNode);
+  const copiedNodes = useEditorStore((s) => s.copiedNodes);
   const copiedStyle = useEditorStore((s) => s.copiedStyle);
   const copySelectedNode = useEditorStore((s) => s.copySelectedNode);
   const pasteNode = useEditorStore((s) => s.pasteNode);
@@ -70,13 +72,15 @@ export default function App() {
 
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) {
-        if (
-          (e.key === "Delete" || e.key === "Backspace") &&
-          selectedId &&
-          selectedId !== project.root.id
-        ) {
-          e.preventDefault();
-          selectiveDelete(selectedId, "node");
+        if (e.key === "Delete" || e.key === "Backspace") {
+          const primaryTarget =
+            selectedId ??
+            selectedIds.find((id) => id !== project.root.id) ??
+            null;
+          if (primaryTarget && primaryTarget !== project.root.id) {
+            e.preventDefault();
+            selectiveDelete(primaryTarget, "node");
+          }
         }
         return;
       }
@@ -108,6 +112,7 @@ export default function App() {
     redo,
     selectiveDelete,
     selectedId,
+    selectedIds,
     project.root.id,
   ]);
 
@@ -274,7 +279,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => copySelectedNode("subtree")}
-              disabled={!selectedId || selectedId === project.root.id}
+              disabled={
+                selectedIds.length === 0 ||
+                (selectedIds.length === 1 && selectedIds[0] === project.root.id)
+              }
               className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
             >
               Copy
@@ -282,7 +290,7 @@ export default function App() {
             <button
               type="button"
               onClick={pasteNode}
-              disabled={!copiedNode && !copiedStyle}
+              disabled={!copiedNode && copiedNodes.length === 0 && !copiedStyle}
               className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
             >
               Paste
@@ -352,7 +360,7 @@ export default function App() {
         <div className="flex flex-1 overflow-hidden">
           <ComponentLibrary onAdd={handleAdd} />
           <main
-            onClick={() => setSelectedId(null)}
+            onClick={() => selectNode(null)}
             className="flex-1 overflow-auto p-6"
           >
             <div className="mx-auto max-w-4xl rounded-lg bg-white shadow-sm border border-slate-200 overflow-hidden">
