@@ -58,6 +58,10 @@ export default function App() {
   const copySelectedNode = useEditorStore((s) => s.copySelectedNode);
   const pasteNode = useEditorStore((s) => s.pasteNode);
   const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
+  const renamePage = useEditorStore((s) => s.renamePage);
+  const activePage =
+    project.pages.find((p) => p.id === project.activePageId) ??
+    project.pages[0];
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -279,6 +283,18 @@ export default function App() {
                 </option>
               ))}
             </select>
+
+            {activePage && (
+              <input
+                type="text"
+                value={activePage.name}
+                onChange={(e) => renamePage(activePage.id, e.target.value)}
+                aria-label="Active Page Name"
+                placeholder="Page name"
+                className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700 focus:border-blue-500 focus:bg-white focus:outline-none w-28"
+              />
+            )}
+
             <button
               type="button"
               onClick={addPage}

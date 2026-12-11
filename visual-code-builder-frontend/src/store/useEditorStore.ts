@@ -92,6 +92,7 @@ interface EditorState {
 
   setActivePage: (pageId: string) => void;
   addPage: () => void;
+  renamePage: (pageId: string, name: string, path?: string) => void;
 
   newProject: () => void;
   addComponent: (type: ComponentType, parentId?: string | null) => void;
@@ -578,4 +579,29 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }),
     );
   },
+
+  renamePage: (pageId, name, path) =>
+    set((state) => {
+      const nextPages = state.project.pages.map((page) => {
+        if (page.id !== pageId) return page;
+        const slug =
+          name
+            .toLowerCase()
+            .trim()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "page";
+        const nextPath =
+          path !== undefined ? path : page.path === "/" ? "/" : `/${slug}`;
+        return {
+          ...page,
+          name,
+          path: nextPath,
+        };
+      });
+
+      return commitProjectChange(state, {
+        ...state.project,
+        pages: nextPages,
+      });
+    }),
 }));
