@@ -14,6 +14,7 @@ import { PropertiesPanel } from "./components/PropertiesPanel";
 import { useEditorStore, type PreviewViewport } from "./store/useEditorStore";
 import type { ComponentType } from "./types/editor";
 import { findNodeById } from "./utils/tree";
+import { generateReactComponentCode } from "./utils/codegen";
 
 const VIEWPORT_WIDTHS: Record<PreviewViewport, string> = {
   desktop: "max-w-5xl",
@@ -24,6 +25,8 @@ const VIEWPORT_WIDTHS: Record<PreviewViewport, string> = {
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeDragLabel, setActiveDragLabel] = useState<string | null>(null);
+  const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
+  const [codeCopied, setCodeCopied] = useState(false);
 
   const project = useEditorStore((s) => s.project);
   const selectedId = useEditorStore((s) => s.selectedId);
@@ -258,6 +261,17 @@ export default function App() {
             )}
           </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              setCodeCopied(false);
+              setIsCodeModalOpen(true);
+            }}
+            className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Export React
+          </button>
+
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -370,6 +384,71 @@ export default function App() {
           <PropertiesPanel />
         </div>
       </div>
+
+      {isCodeModalOpen && (
+        <div
+          onClick={() => setIsCodeModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-lg border border-slate-200 bg-white shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+              <h2 className="text-sm font-semibold text-slate-900">
+                Generated React Component (.tsx)
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await navigator.clipboard.writeText(
+                      generateReactComponentCode(project),
+                    );
+                    setCodeCopied(true);
+                  }}
+                  className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {codeCopied ? "Copied!" : "Copy Code"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = generateReactComponentCode(project);
+                    const blob = new Blob([code], {
+                      type: "text/plain;charset=utf-8",
+                    });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `${
+                      (project.name || "GeneratedPage").replace(
+                        /[^a-zA-Z0-9]+/g,
+                        "",
+                      ) || "GeneratedPage"
+                    }.tsx`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
+                >
+                  Download .tsx
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCodeModalOpen(false)}
+                  className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <pre className="flex-1 overflow-auto bg-slate-950 p-4 text-xs text-slate-100 font-mono leading-relaxed">
+              <code>{generateReactComponentCode(project)}</code>
+            </pre>
+          </div>
+        </div>
+      )}
 
       <DragOverlay>
         {activeDragLabel ? (
