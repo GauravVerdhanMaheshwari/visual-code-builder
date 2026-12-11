@@ -3,6 +3,7 @@ import { initialProject } from "../data/initialProject";
 import type {
   ComponentNode,
   ComponentType,
+  PageDocument,
   ProjectDocument,
 } from "../types/editor";
 import {
@@ -33,26 +34,64 @@ function cloneProject(project: ProjectDocument): ProjectDocument {
   return structuredClone(project);
 }
 
+function withUpdatedActiveRoot(
+  project: ProjectDocument,
+  nextRoot: ComponentNode,
+): ProjectDocument {
+  const nextPages = project.pages.map((page) =>
+    page.id === project.activePageId ? { ...page, root: nextRoot } : page,
+  );
+  return {
+    ...project,
+    pages: nextPages,
+    root: nextRoot,
+  };
+}
+
+function createBlankRoot(): ComponentNode {
+  return {
+    id: "root-section",
+    type: "section",
+    props: {
+      backgroundColor: "#ffffff",
+      color: "#0f172a",
+    },
+    layout: {
+      mode: "flex",
+      direction: "column",
+      gap: 16,
+      padding: 32,
+    },
+    children: [],
+  };
+}
+
 interface EditorState {
   project: ProjectDocument;
   past: ProjectDocument[];
   future: ProjectDocument[];
   selectedId: string | null;
+  selectedIds: string[];
   isPreview: boolean;
   previewViewport: PreviewViewport;
   statusMessage: string | null;
 
   copiedNode: ComponentNode | null;
+  copiedNodes: ComponentNode[];
   copiedStyle: {
     props: ComponentNode["props"];
     layout: ComponentNode["layout"];
   } | null;
 
   setSelectedId: (id: string | null) => void;
+  selectNode: (id: string | null, opts?: { multi?: boolean }) => void;
   setIsPreview: (preview: boolean) => void;
   setPreviewViewport: (viewport: PreviewViewport) => void;
   setProjectName: (name: string) => void;
   clearStatus: () => void;
+
+  setActivePage: (pageId: string) => void;
+  addPage: () => void;
 
   newProject: () => void;
   addComponent: (type: ComponentType, parentId?: string | null) => void;
@@ -75,10 +114,6 @@ interface EditorState {
   loadSavedProject: () => void;
   importProjectJson: (rawText: string) => void;
   resetProject: () => void;
-
-  selectedIds: string[];
-  copiedNodes: ComponentNode[];
-  selectNode: (id: string | null, opts?: { multi?: boolean }) => void;
 }
 
 function commitProjectChange(
@@ -103,40 +138,104 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   past: [],
   future: [],
   selectedId: "hero-heading",
+  selectedIds: ["hero-heading"],
   isPreview: false,
   previewViewport: "desktop",
   statusMessage: null,
   copiedNode: null,
+  copiedNodes: [],
   copiedStyle: null,
 
-  setSelectedId: (id) => set({ selectedId: id }),
+  setSelectedId: (id) =>
+    set({
+      selectedId: id,
+      selectedIds: id ? [id] : [],
+    }),
+
+  selectNode: (id, opts) =>
+    set((state) => {
+      if (!id) {
+        return { selectedId: null, selectedIds: [] };
+      }
+
+      if (opts?.multi) {
+        const exists = state.selectedIds.includes(id);
+        const nextIds = exists
+          ? state.selectedIds.filter((item) => item !== id)
+          : [...state.selectedIds, id];
+        const nextPrimary = exists ? (nextIds[nextIds.length - 1] ?? null) : id;
+        return {
+          selectedIds: nextIds,
+          selectedId: nextPrimary,
+        };
+      }
+
+      return {
+        selectedId: id,
+        selectedIds: [id],
+      };
+    }),
+
   setIsPreview: (preview) => set({ isPreview: preview }),
   setPreviewViewport: (previewViewport) => set({ previewViewport }),
   clearStatus: () => set({ statusMessage: null }),
 
+  setActivePage: (pageId) =>
+    set((state) => {
+      const targetPage = state.project.pages.find((p) => p.id === pageId);
+      if (!targetPage) return state;
+      return {
+        project: {
+          ...state.project,
+          activePageId: targetPage.id,
+          root: targetPage.root,
+        },
+        selectedId: targetPage.root.id,
+        selectedIds: [targetPage.root.id],
+        statusMessage: `Switched to page "${targetPage.name}".`,
+      };
+    }),
+
+  addPage: () =>
+    set((state) => {
+      const index = state.project.pages.length + 1;
+      const pageId = `page-${crypto.randomUUID().slice(0, 8)}`;
+      const name = `Page ${index}`;
+      const path = `/page-${index}`;
+      const root = createBlankRoot();
+      const newPage: PageDocument = { id: pageId, name, path, root };
+      const nextProject: ProjectDocument = {
+        ...state.project,
+        pages: [...state.project.pages, newPage],
+        activePageId: newPage.id,
+        root: newPage.root,
+      };
+      return commitProjectChange(state, nextProject, {
+        selectedId: root.id,
+        selectedIds: [root.id],
+        statusMessage: `Created "${name}" (${path}).`,
+      });
+    }),
+
   newProject: () => {
+    const root = createBlankRoot();
+    const homePage: PageDocument = {
+      id: "page-home",
+      name: "Home",
+      path: "/",
+      root,
+    };
     const blank: ProjectDocument = {
       id: `proj-${crypto.randomUUID().slice(0, 8)}`,
       name: "Untitled Project",
-      root: {
-        id: "root-section",
-        type: "section",
-        props: {
-          backgroundColor: "#ffffff",
-          color: "#0f172a",
-        },
-        layout: {
-          mode: "flex",
-          direction: "column",
-          gap: 16,
-          padding: 32,
-        },
-        children: [],
-      },
+      activePageId: homePage.id,
+      pages: [homePage],
+      root,
     };
     set((state) =>
       commitProjectChange(state, blank, {
         selectedId: blank.root.id,
+        selectedIds: [blank.root.id],
         statusMessage: "Created a new blank project.",
       }),
     );
@@ -154,59 +253,130 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const newNode = createNode(type);
     const targetParentId = parentId ?? get().project.root.id;
 
-    set((state) =>
-      commitProjectChange(
+    set((state) => {
+      const nextRoot = insertNodeIntoTree(
+        state.project.root,
+        targetParentId,
+        newNode,
+      );
+      return commitProjectChange(
         state,
+        withUpdatedActiveRoot(state.project, nextRoot),
         {
-          ...state.project,
-          root: insertNodeIntoTree(state.project.root, targetParentId, newNode),
+          selectedId: newNode.id,
+          selectedIds: [newNode.id],
         },
-        { selectedId: newNode.id },
-      ),
-    );
+      );
+    });
   },
 
   moveComponent: (sourceNodeId, dropTargetId) =>
-    set((state) =>
-      commitProjectChange(state, {
-        ...state.project,
-        root: moveNodeInTree(state.project.root, sourceNodeId, dropTargetId),
-      }),
-    ),
+    set((state) => {
+      const nextRoot = moveNodeInTree(
+        state.project.root,
+        sourceNodeId,
+        dropTargetId,
+      );
+      return commitProjectChange(
+        state,
+        withUpdatedActiveRoot(state.project, nextRoot),
+      );
+    }),
 
   updateNodeProps: (id, patch) =>
-    set((state) =>
-      commitProjectChange(state, {
-        ...state.project,
-        root: updateNodeInTree(state.project.root, id, (node) => ({
-          ...node,
-          props: { ...node.props, ...patch },
-        })),
-      }),
-    ),
+    set((state) => {
+      const nextRoot = updateNodeInTree(state.project.root, id, (node) => ({
+        ...node,
+        props: { ...node.props, ...patch },
+      }));
+      return commitProjectChange(
+        state,
+        withUpdatedActiveRoot(state.project, nextRoot),
+      );
+    }),
 
   updateNodeLayout: (id, patch) =>
-    set((state) =>
-      commitProjectChange(state, {
-        ...state.project,
-        root: updateNodeInTree(state.project.root, id, (node) => ({
-          ...node,
-          layout: { ...node.layout, ...patch },
-        })),
-      }),
-    ),
+    set((state) => {
+      const nextRoot = updateNodeInTree(state.project.root, id, (node) => ({
+        ...node,
+        layout: { ...node.layout, ...patch },
+      }));
+      return commitProjectChange(
+        state,
+        withUpdatedActiveRoot(state.project, nextRoot),
+      );
+    }),
 
   deleteNode: (id) =>
-    set((state) =>
-      commitProjectChange(
+    set((state) => {
+      const nextRoot = deleteNodeFromTree(state.project.root, id);
+      const remainingSelected = state.selectedIds.filter((sid) => sid !== id);
+      return commitProjectChange(
         state,
+        withUpdatedActiveRoot(state.project, nextRoot),
         {
-          ...state.project,
-          root: deleteNodeFromTree(state.project.root, id),
+          selectedIds: remainingSelected,
+          selectedId: remainingSelected[remainingSelected.length - 1] ?? null,
         },
-        { selectedId: state.selectedId === id ? null : state.selectedId },
-      ),
-    ),
+      );
+    }),
+
+  selectiveDelete: (id, mode = "node") => {
+    const { project, selectedIds } = get();
+    const idsToActOn =
+      selectedIds.length > 1 && selectedIds.includes(id) ? selectedIds : [id];
+
+    if (mode === "children-only") {
+      set((state) => {
+        let nextRoot = state.project.root;
+        for (const targetId of idsToActOn) {
+          nextRoot = clearNodeChildrenInTree(nextRoot, targetId);
+        }
+        return commitProjectChange(
+          state,
+          withUpdatedActiveRoot(state.project, nextRoot),
+        );
+      });
+      return;
+    }
+
+    if (mode === "reset-style") {
+      set((state) => {
+        let nextRoot = state.project.root;
+        for (const targetId of idsToActOn) {
+          nextRoot = resetNodeAppearanceInTree(nextRoot, targetId);
+        }
+        return commitProjectChange(
+          state,
+          withUpdatedActiveRoot(state.project, nextRoot),
+        );
+      });
+      return;
+    }
+
+    const deletableIds = idsToActOn.filter(
+      (targetId) => targetId !== project.root.id,
+    );
+    if (deletableIds.length === 0) return;
+
+    set((state) => {
+      let nextRoot = state.project.root;
+      for (const targetId of deletableIds) {
+        nextRoot = deleteNodeFromTree(nextRoot, targetId);
+      }
+      const remainingSelected = state.selectedIds.filter(
+        (sid) => !deletableIds.includes(sid),
+      );
+      return commitProjectChange(
+        state,
+        withUpdatedActiveRoot(state.project, nextRoot),
+        {
+          selectedIds: remainingSelected,
+          selectedId: remainingSelected[remainingSelected.length - 1] ?? null,
+        },
+      );
+    });
+  },
 
   copySelectedNode: (mode = "subtree") => {
     const { project, selectedId, selectedIds } = get();
@@ -285,7 +455,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           }
           return commitProjectChange(
             state,
-            { ...state.project, root: nextRoot },
+            withUpdatedActiveRoot(state.project, nextRoot),
             {
               statusMessage: `Applied copied style to ${targetIds.length} component(s).`,
             },
@@ -319,7 +489,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const lastClone = clones[clones.length - 1];
       return commitProjectChange(
         state,
-        { ...state.project, root: nextRoot },
+        withUpdatedActiveRoot(state.project, nextRoot),
         {
           selectedId: lastClone.id,
           selectedIds: clones.map((c) => c.id),
@@ -374,6 +544,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) =>
       commitProjectChange(state, cloneProject(loaded), {
         selectedId: loaded.root.id,
+        selectedIds: [loaded.root.id],
         statusMessage: `Loaded "${loaded.name}" from browser storage.`,
       }),
     );
@@ -388,6 +559,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) =>
       commitProjectChange(state, cloneProject(project), {
         selectedId: project.root.id,
+        selectedIds: [project.root.id],
         statusMessage: `Imported "${project.name}".`,
       }),
     );
@@ -401,86 +573,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) =>
       commitProjectChange(state, fresh, {
         selectedId: fresh.root.id,
+        selectedIds: [fresh.root.id],
         statusMessage: "Reset to starter template.",
       }),
     );
   },
-
-  selectedIds: ["hero-heading"],
-  copiedNodes: [],
-
-  selectiveDelete: (id, mode = "node") => {
-    const { project, selectedIds } = get();
-    const idsToActOn =
-      selectedIds.length > 1 && selectedIds.includes(id) ? selectedIds : [id];
-
-    if (mode === "children-only") {
-      set((state) => {
-        let nextRoot = state.project.root;
-        for (const targetId of idsToActOn) {
-          nextRoot = clearNodeChildrenInTree(nextRoot, targetId);
-        }
-        return commitProjectChange(state, { ...state.project, root: nextRoot });
-      });
-      return;
-    }
-
-    if (mode === "reset-style") {
-      set((state) => {
-        let nextRoot = state.project.root;
-        for (const targetId of idsToActOn) {
-          nextRoot = resetNodeAppearanceInTree(nextRoot, targetId);
-        }
-        return commitProjectChange(state, { ...state.project, root: nextRoot });
-      });
-      return;
-    }
-
-    const deletableIds = idsToActOn.filter(
-      (targetId) => targetId !== project.root.id,
-    );
-    if (deletableIds.length === 0) return;
-
-    set((state) => {
-      let nextRoot = state.project.root;
-      for (const targetId of deletableIds) {
-        nextRoot = deleteNodeFromTree(nextRoot, targetId);
-      }
-      const remainingSelected = state.selectedIds.filter(
-        (sid) => !deletableIds.includes(sid),
-      );
-      return commitProjectChange(
-        state,
-        { ...state.project, root: nextRoot },
-        {
-          selectedIds: remainingSelected,
-          selectedId: remainingSelected[remainingSelected.length - 1] ?? null,
-        },
-      );
-    });
-  },
-
-  selectNode: (id, opts) =>
-    set((state) => {
-      if (!id) {
-        return { selectedId: null, selectedIds: [] };
-      }
-
-      if (opts?.multi) {
-        const exists = state.selectedIds.includes(id);
-        const nextIds = exists
-          ? state.selectedIds.filter((item) => item !== id)
-          : [...state.selectedIds, id];
-        const nextPrimary = exists ? (nextIds[nextIds.length - 1] ?? null) : id;
-        return {
-          selectedIds: nextIds,
-          selectedId: nextPrimary,
-        };
-      }
-
-      return {
-        selectedId: id,
-        selectedIds: [id],
-      };
-    }),
 }));

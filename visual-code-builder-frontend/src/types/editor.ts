@@ -39,8 +39,17 @@ export interface ComponentNode {
   children: ComponentNode[];
 }
 
+export interface PageDocument {
+  id: string;
+  name: string;
+  path: string;
+  root: ComponentNode;
+}
+
 export interface ProjectDocument {
   id: string;
   name: string;
+  activePageId: string;
+  pages: PageDocument[];
   root: ComponentNode;
 }

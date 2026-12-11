@@ -13,8 +13,8 @@ import { ComponentLibrary } from "./components/ComponentLibrary";
 import { PropertiesPanel } from "./components/PropertiesPanel";
 import { useEditorStore, type PreviewViewport } from "./store/useEditorStore";
 import type { ComponentType } from "./types/editor";
-import { findNodeById } from "./utils/tree";
 import { generateReactComponentCode } from "./utils/codegen";
+import { findNodeById } from "./utils/tree";
 
 const VIEWPORT_WIDTHS: Record<PreviewViewport, string> = {
   desktop: "max-w-5xl",
@@ -36,12 +36,14 @@ export default function App() {
   const statusMessage = useEditorStore((s) => s.statusMessage);
   const pastCount = useEditorStore((s) => s.past.length);
   const futureCount = useEditorStore((s) => s.future.length);
-  const newProject = useEditorStore((s) => s.newProject);
 
   const selectNode = useEditorStore((s) => s.selectNode);
   const setIsPreview = useEditorStore((s) => s.setIsPreview);
   const setPreviewViewport = useEditorStore((s) => s.setPreviewViewport);
   const setProjectName = useEditorStore((s) => s.setProjectName);
+  const setActivePage = useEditorStore((s) => s.setActivePage);
+  const addPage = useEditorStore((s) => s.addPage);
+  const newProject = useEditorStore((s) => s.newProject);
   const addComponent = useEditorStore((s) => s.addComponent);
   const moveComponent = useEditorStore((s) => s.moveComponent);
   const undo = useEditorStore((s) => s.undo);
@@ -57,7 +59,6 @@ export default function App() {
   const pasteNode = useEditorStore((s) => s.pasteNode);
   const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
 
-  // Small activation distance prevents accidental drags when clicking to select
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
@@ -198,7 +199,7 @@ export default function App() {
     return (
       <div className="min-h-screen bg-slate-100 p-4">
         <div className="mx-auto mb-4 flex max-w-5xl items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-2 shadow-sm">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             {(["desktop", "tablet", "mobile"] as PreviewViewport[]).map(
               (vp) => (
                 <button
@@ -215,6 +216,18 @@ export default function App() {
                 </button>
               ),
             )}
+            <select
+              value={project.activePageId}
+              onChange={(e) => setActivePage(e.target.value)}
+              aria-label="Preview Page"
+              className="ml-2 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
+            >
+              {project.pages.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.path})
+                </option>
+              ))}
+            </select>
           </div>
           <button
             type="button"
@@ -241,8 +254,8 @@ export default function App() {
       onDragEnd={handleDragEnd}
     >
       <div className="flex h-screen flex-col bg-slate-100 text-slate-900">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3">
+          <div className="flex items-center gap-2 min-w-0">
             <span className="font-bold tracking-tight text-slate-900 shrink-0">
               VisualForge
             </span>
@@ -252,8 +265,27 @@ export default function App() {
               value={project.name}
               onChange={(e) => setProjectName(e.target.value)}
               aria-label="Project Name"
-              className="rounded border border-transparent px-1.5 py-0.5 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:outline-none truncate max-w-48"
+              className="rounded border border-transparent px-1.5 py-0.5 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:outline-none truncate max-w-36"
             />
+            <select
+              value={project.activePageId}
+              onChange={(e) => setActivePage(e.target.value)}
+              aria-label="Active Page"
+              className="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700"
+            >
+              {project.pages.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.path})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={addPage}
+              className="rounded border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-50 shrink-0"
+            >
+              + Page
+            </button>
             {statusMessage && (
               <span className="text-xs text-blue-700 bg-blue-50 px-2 py-0.5 rounded truncate">
                 {statusMessage}
@@ -261,23 +293,12 @@ export default function App() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setCodeCopied(false);
-              setIsCodeModalOpen(true);
-            }}
-            className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Export React
-          </button>
-
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={undo}
               disabled={pastCount === 0}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
             >
               Undo
             </button>
@@ -285,11 +306,10 @@ export default function App() {
               type="button"
               onClick={redo}
               disabled={futureCount === 0}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
             >
               Redo
             </button>
-
             <button
               type="button"
               onClick={() => copySelectedNode("subtree")}
@@ -297,7 +317,7 @@ export default function App() {
                 selectedIds.length === 0 ||
                 (selectedIds.length === 1 && selectedIds[0] === project.root.id)
               }
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
             >
               Copy
             </button>
@@ -305,29 +325,28 @@ export default function App() {
               type="button"
               onClick={pasteNode}
               disabled={!copiedNode && copiedNodes.length === 0 && !copiedStyle}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
             >
               Paste
             </button>
-
             <button
               type="button"
               onClick={saveProject}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Save
             </button>
             <button
               type="button"
               onClick={loadSavedProject}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Load
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Import JSON
             </button>
@@ -341,30 +360,38 @@ export default function App() {
             <button
               type="button"
               onClick={handleExportJson}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Export JSON
             </button>
             <button
               type="button"
+              onClick={() => {
+                setCodeCopied(false);
+                setIsCodeModalOpen(true);
+              }}
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Export React
+            </button>
+            <button
+              type="button"
               onClick={resetProject}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               Reset
             </button>
-
             <button
               type="button"
               onClick={newProject}
-              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               New
             </button>
-
             <button
               type="button"
               onClick={() => setIsPreview(true)}
-              className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700"
+              className="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
             >
               Preview
             </button>
