@@ -251,3 +251,19 @@ export function moveNodeInTree(
 
   return root;
 }
+
+export function getNodePath(
+  root: ComponentNode,
+  targetId: string | null,
+): ComponentNode[] {
+  if (!targetId) return [];
+  if (root.id === targetId) return [root];
+
+  for (const child of root.children) {
+    const childPath = getNodePath(child, targetId);
+    if (childPath.length > 0) {
+      return [root, ...childPath];
+    }
+  }
+  return [];
+}

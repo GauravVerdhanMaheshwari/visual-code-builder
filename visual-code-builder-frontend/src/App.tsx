@@ -30,6 +30,8 @@ export default function App() {
   const isPreview = useEditorStore((s) => s.isPreview);
   const previewViewport = useEditorStore((s) => s.previewViewport);
   const statusMessage = useEditorStore((s) => s.statusMessage);
+  const pastCount = useEditorStore((s) => s.past.length);
+  const futureCount = useEditorStore((s) => s.future.length);
 
   const setSelectedId = useEditorStore((s) => s.setSelectedId);
   const setIsPreview = useEditorStore((s) => s.setIsPreview);
@@ -37,6 +39,8 @@ export default function App() {
   const setProjectName = useEditorStore((s) => s.setProjectName);
   const addComponent = useEditorStore((s) => s.addComponent);
   const moveComponent = useEditorStore((s) => s.moveComponent);
+  const undo = useEditorStore((s) => s.undo);
+  const redo = useEditorStore((s) => s.redo);
   const saveProject = useEditorStore((s) => s.saveProject);
   const loadSavedProject = useEditorStore((s) => s.loadSavedProject);
   const importProjectJson = useEditorStore((s) => s.importProjectJson);
@@ -46,6 +50,36 @@ export default function App() {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (isTyping) return;
+
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+
+      if (e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if (
+        e.key.toLowerCase() === "y" ||
+        (e.key.toLowerCase() === "z" && e.shiftKey)
+      ) {
+        e.preventDefault();
+        redo();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undo, redo]);
 
   const selectedNode = findNodeById(project.root, selectedId);
 
@@ -190,6 +224,22 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={pastCount === 0}
+              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={futureCount === 0}
+              className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
+            >
+              Redo
+            </button>
             <button
               type="button"
               onClick={saveProject}

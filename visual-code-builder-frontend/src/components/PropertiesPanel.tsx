@@ -1,15 +1,17 @@
 import React from "react";
 import { useEditorStore } from "../store/useEditorStore";
 import type { ComponentNode, LayoutMode } from "../types/editor";
-import { findNodeById } from "../utils/tree";
+import { findNodeById, getNodePath } from "../utils/tree";
 
 export const PropertiesPanel: React.FC = () => {
   const root = useEditorStore((s) => s.project.root);
   const selectedId = useEditorStore((s) => s.selectedId);
+  const setSelectedId = useEditorStore((s) => s.setSelectedId);
   const updateNodeProps = useEditorStore((s) => s.updateNodeProps);
   const updateNodeLayout = useEditorStore((s) => s.updateNodeLayout);
 
   const selectedNode: ComponentNode | null = findNodeById(root, selectedId);
+  const path = getNodePath(root, selectedId);
 
   if (!selectedNode) {
     return (
@@ -34,6 +36,23 @@ export const PropertiesPanel: React.FC = () => {
           {type}
         </span>
         <h2 className="text-sm font-semibold text-slate-900">Properties</h2>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500 bg-slate-50 rounded p-2 border border-slate-200">
+        {path.map((n, index) => (
+          <React.Fragment key={n.id}>
+            {index > 0 && <span>/</span>}
+            <button
+              type="button"
+              onClick={() => setSelectedId(n.id)}
+              className={`font-mono hover:underline ${
+                n.id === selectedNode.id ? "font-semibold text-blue-600" : ""
+              }`}
+            >
+              {n.type}
+            </button>
+          </React.Fragment>
+        ))}
       </div>
 
       {hasText && (
@@ -108,17 +127,31 @@ export const PropertiesPanel: React.FC = () => {
         </label>
       </div>
 
-      <label className="block text-xs font-medium text-slate-700">
-        Font Size (px)
-        <input
-          type="number"
-          value={props.fontSize ?? 16}
-          onChange={(e) =>
-            updateNodeProps(id, { fontSize: Number(e.target.value) })
-          }
-          className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
-        />
-      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block text-xs font-medium text-slate-700">
+          Font Size (px)
+          <input
+            type="number"
+            value={props.fontSize ?? 16}
+            onChange={(e) =>
+              updateNodeProps(id, { fontSize: Number(e.target.value) })
+            }
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm"
+          />
+        </label>
+        <label className="block text-xs font-medium text-slate-700">
+          Radius (px)
+          <input
+            type="number"
+            min={0}
+            value={props.borderRadius ?? 0}
+            onChange={(e) =>
+              updateNodeProps(id, { borderRadius: Number(e.target.value) })
+            }
+            className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm"
+          />
+        </label>
+      </div>
 
       {isContainer && (
         <div className="border-t border-slate-200 pt-3 space-y-3">
