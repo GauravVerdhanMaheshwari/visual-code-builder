@@ -47,8 +47,10 @@ export default function App() {
   const importProjectJson = useEditorStore((s) => s.importProjectJson);
   const resetProject = useEditorStore((s) => s.resetProject);
   const copiedNode = useEditorStore((s) => s.copiedNode);
+  const copiedStyle = useEditorStore((s) => s.copiedStyle);
   const copySelectedNode = useEditorStore((s) => s.copySelectedNode);
   const pasteNode = useEditorStore((s) => s.pasteNode);
+  const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
 
   // Small activation distance prevents accidental drags when clicking to select
   const sensors = useSensors(
@@ -67,11 +69,21 @@ export default function App() {
       if (isTyping) return;
 
       const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
+      if (!mod) {
+        if (
+          (e.key === "Delete" || e.key === "Backspace") &&
+          selectedId &&
+          selectedId !== project.root.id
+        ) {
+          e.preventDefault();
+          selectiveDelete(selectedId, "node");
+        }
+        return;
+      }
 
       if (e.key.toLowerCase() === "c") {
         e.preventDefault();
-        copySelectedNode();
+        copySelectedNode("subtree");
       } else if (e.key.toLowerCase() === "v") {
         e.preventDefault();
         pasteNode();
@@ -89,7 +101,15 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [undo, redo]);
+  }, [
+    copySelectedNode,
+    pasteNode,
+    undo,
+    redo,
+    selectiveDelete,
+    selectedId,
+    project.root.id,
+  ]);
 
   const selectedNode = findNodeById(project.root, selectedId);
 
@@ -253,7 +273,7 @@ export default function App() {
 
             <button
               type="button"
-              onClick={copySelectedNode}
+              onClick={() => copySelectedNode("subtree")}
               disabled={!selectedId || selectedId === project.root.id}
               className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
             >
@@ -262,7 +282,7 @@ export default function App() {
             <button
               type="button"
               onClick={pasteNode}
-              disabled={!copiedNode}
+              disabled={!copiedNode && !copiedStyle}
               className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
             >
               Paste

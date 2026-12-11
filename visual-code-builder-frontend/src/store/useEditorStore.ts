@@ -11,16 +11,21 @@ import {
   saveProjectToStorage,
 } from "../utils/persistence";
 import {
+  clearNodeChildrenInTree,
+  cloneNodeShallowWithNewId,
   cloneNodeWithNewIds,
   createNode,
-  findNodeById,
   deleteNodeFromTree,
+  findNodeById,
   insertNodeIntoTree,
   moveNodeInTree,
+  resetNodeAppearanceInTree,
   updateNodeInTree,
 } from "../utils/tree";
 
 export type PreviewViewport = "desktop" | "tablet" | "mobile";
+export type SelectiveCopyMode = "subtree" | "self-only" | "style-only";
+export type SelectiveDeleteMode = "node" | "children-only" | "reset-style";
 
 const MAX_HISTORY = 50;
 
@@ -37,6 +42,12 @@ interface EditorState {
   previewViewport: PreviewViewport;
   statusMessage: string | null;
 
+  copiedNode: ComponentNode | null;
+  copiedStyle: {
+    props: ComponentNode["props"];
+    layout: ComponentNode["layout"];
+  } | null;
+
   setSelectedId: (id: string | null) => void;
   setIsPreview: (preview: boolean) => void;
   setPreviewViewport: (viewport: PreviewViewport) => void;
@@ -52,6 +63,10 @@ interface EditorState {
     patch: Partial<ComponentNode["layout"]>,
   ) => void;
   deleteNode: (id: string) => void;
+  selectiveDelete: (id: string, mode?: SelectiveDeleteMode) => void;
+
+  copySelectedNode: (mode?: SelectiveCopyMode) => void;
+  pasteNode: () => void;
 
   undo: () => void;
   redo: () => void;
@@ -60,10 +75,6 @@ interface EditorState {
   loadSavedProject: () => void;
   importProjectJson: (rawText: string) => void;
   resetProject: () => void;
-
-  copiedNode: ComponentNode | null;
-  copySelectedNode: () => void;
-  pasteNode: () => void;
 }
 
 function commitProjectChange(
@@ -91,6 +102,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isPreview: false,
   previewViewport: "desktop",
   statusMessage: null,
+  copiedNode: null,
+  copiedStyle: null,
 
   setSelectedId: (id) => set({ selectedId: id }),
   setIsPreview: (preview) => set({ isPreview: preview }),
@@ -191,6 +204,133 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ),
     ),
 
+  selectiveDelete: (id, mode = "node") => {
+    const { project, selectedId } = get();
+    if (mode === "children-only") {
+      set((state) =>
+        commitProjectChange(state, {
+          ...state.project,
+          root: clearNodeChildrenInTree(state.project.root, id),
+        }),
+      );
+      return;
+    }
+
+    if (mode === "reset-style") {
+      set((state) =>
+        commitProjectChange(state, {
+          ...state.project,
+          root: resetNodeAppearanceInTree(state.project.root, id),
+        }),
+      );
+      return;
+    }
+
+    if (id === project.root.id) return;
+    set((state) =>
+      commitProjectChange(
+        state,
+        {
+          ...state.project,
+          root: deleteNodeFromTree(state.project.root, id),
+        },
+        { selectedId: selectedId === id ? null : selectedId },
+      ),
+    );
+  },
+
+  copySelectedNode: (mode = "subtree") => {
+    const { project, selectedId } = get();
+    if (!selectedId) return;
+    const target = findNodeById(project.root, selectedId);
+    if (!target) return;
+
+    if (mode === "style-only") {
+      set({
+        copiedNode: null,
+        copiedStyle: structuredClone({
+          props: target.props,
+          layout: target.layout,
+        }),
+        statusMessage: `Copied style from ${target.type}.`,
+      });
+      return;
+    }
+
+    if (target.id === project.root.id) {
+      set({ statusMessage: "Root section cannot be copied as a node." });
+      return;
+    }
+
+    const snapshot =
+      mode === "self-only"
+        ? { ...structuredClone(target), children: [] }
+        : structuredClone(target);
+
+    set({
+      copiedNode: snapshot,
+      copiedStyle: null,
+      statusMessage:
+        mode === "self-only"
+          ? `Copied ${target.type} (without children).`
+          : `Copied ${target.type} and its children.`,
+    });
+  },
+
+  pasteNode: () => {
+    const { project, selectedId, copiedNode, copiedStyle } = get();
+    const selectedNode = findNodeById(project.root, selectedId);
+
+    if (copiedStyle && selectedNode) {
+      set((state) =>
+        commitProjectChange(
+          state,
+          {
+            ...state.project,
+            root: updateNodeInTree(
+              state.project.root,
+              selectedNode.id,
+              (n) => ({
+                ...n,
+                props: { ...n.props, ...structuredClone(copiedStyle.props) },
+                layout: { ...n.layout, ...structuredClone(copiedStyle.layout) },
+              }),
+            ),
+          },
+          { statusMessage: `Applied copied style to ${selectedNode.type}.` },
+        ),
+      );
+      return;
+    }
+
+    if (!copiedNode) return;
+
+    const targetParentId =
+      selectedNode &&
+      (selectedNode.type === "container" || selectedNode.type === "section")
+        ? selectedNode.id
+        : project.root.id;
+
+    const pasted =
+      copiedNode.children.length === 0
+        ? cloneNodeShallowWithNewId(copiedNode)
+        : cloneNodeWithNewIds(copiedNode);
+
+    set((state) =>
+      commitProjectChange(
+        state,
+        {
+          ...state.project,
+          root: insertNodeIntoTree(state.project.root, targetParentId, pasted),
+        },
+        {
+          selectedId: pasted.id,
+          statusMessage: `Pasted ${pasted.type} into ${targetParentId}.`,
+        },
+      ),
+    );
+  },
+
   undo: () =>
     set((state) => {
       if (state.past.length === 0) return state;
@@ -265,47 +405,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         selectedId: fresh.root.id,
         statusMessage: "Reset to starter template.",
       }),
-    );
-  },
-
-  copiedNode: null,
-
-  copySelectedNode: () => {
-    const { project, selectedId } = get();
-    if (!selectedId || selectedId === project.root.id) return;
-    const target = findNodeById(project.root, selectedId);
-    if (!target) return;
-    set({
-      copiedNode: structuredClone(target),
-      statusMessage: `Copied ${target.type}.`,
-    });
-  },
-
-  pasteNode: () => {
-    const { project, selectedId, copiedNode } = get();
-    if (!copiedNode) return;
-
-    const selectedNode = findNodeById(project.root, selectedId);
-    const targetParentId =
-      selectedNode &&
-      (selectedNode.type === "container" || selectedNode.type === "section")
-        ? selectedNode.id
-        : project.root.id;
-
-    const pasted = cloneNodeWithNewIds(copiedNode);
-
-    set((state) =>
-      commitProjectChange(
-        state,
-        {
-          ...state.project,
-          root: insertNodeIntoTree(state.project.root, targetParentId, pasted),
-        },
-        {
-          selectedId: pasted.id,
-          statusMessage: `Pasted ${pasted.type} into ${targetParentId}.`,
-        },
-      ),
     );
   },
 }));

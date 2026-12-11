@@ -275,3 +275,35 @@ export function cloneNodeWithNewIds(node: ComponentNode): ComponentNode {
     children: node.children.map(cloneNodeWithNewIds),
   };
 }
+
+export function cloneNodeShallowWithNewId(node: ComponentNode): ComponentNode {
+  return {
+    ...structuredClone(node),
+    id: `${node.type}-${crypto.randomUUID().slice(0, 8)}`,
+    children: [],
+  };
+}
+
+export function clearNodeChildrenInTree(
+  root: ComponentNode,
+  targetId: string,
+): ComponentNode {
+  return updateNodeInTree(root, targetId, (node) => ({
+    ...node,
+    children: [],
+  }));
+}
+
+export function resetNodeAppearanceInTree(
+  root: ComponentNode,
+  targetId: string,
+): ComponentNode {
+  return updateNodeInTree(root, targetId, (node) => {
+    const freshDefault = createNode(node.type);
+    return {
+      ...node,
+      props: freshDefault.props,
+      layout: freshDefault.layout,
+    };
+  });
+}
