@@ -134,6 +134,7 @@ export const initialProject: ProjectDocument = {
       data: {
         label: "On Click: Get Started",
         kind: "trigger",
+        sourceComponentId: "hero-button",
       },
     },
     {

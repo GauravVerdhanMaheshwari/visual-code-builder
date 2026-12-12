@@ -80,6 +80,7 @@ interface EditorState {
   isPreview: boolean;
   previewViewport: PreviewViewport;
   statusMessage: string | null;
+  popupModal: { title: string; message: string } | null;
 
   copiedNode: ComponentNode | null;
   copiedNodes: ComponentNode[];
@@ -95,6 +96,7 @@ interface EditorState {
   setPreviewViewport: (viewport: PreviewViewport) => void;
   setProjectName: (name: string) => void;
   clearStatus: () => void;
+  closePopupModal: () => void;
 
   setActivePage: (pageId: string) => void;
   addPage: () => void;
@@ -107,7 +109,9 @@ interface EditorState {
     nodeId: string,
     patch: Partial<LogicFlowNode["data"]>,
   ) => void;
-  runLogicForTrigger: (triggerLabelHint?: string) => void;
+  deleteLogicNode: (nodeId: string) => void;
+  deleteLogicEdge: (edgeId: string) => void;
+  runLogicForTrigger: (buttonId?: string, buttonTextHint?: string) => void;
 
   newProject: () => void;
   addComponent: (type: ComponentType, parentId?: string | null) => void;
@@ -159,6 +163,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isPreview: false,
   previewViewport: "desktop",
   statusMessage: null,
+  popupModal: null,
   copiedNode: null,
   copiedNodes: [],
   copiedStyle: null,
@@ -194,9 +199,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }),
 
   setEditorMode: (editorMode) => set({ editorMode }),
-  setIsPreview: (preview) => set({ isPreview: preview }),
+  setIsPreview: (preview) => set({ isPreview: preview, popupModal: null }),
   setPreviewViewport: (previewViewport) => set({ previewViewport }),
   clearStatus: () => set({ statusMessage: null }),
+  closePopupModal: () => set({ popupModal: null }),
 
   setActivePage: (pageId) =>
     set((state) => {
@@ -303,6 +309,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         trigger: "On Button Click",
         navigate: "Navigate to Page",
         notify: "Show Status Message",
+        alert: "Browser Alert",
+        popup: "Show Popup Modal",
       };
 
       const newNode: LogicFlowNode = {
@@ -311,9 +319,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         data: {
           label: labelMap[kind],
           kind,
+          sourceComponentId: kind === "trigger" ? "hero-button" : undefined,
           targetPageId: kind === "navigate" ? defaultPageId : undefined,
+          title: kind === "popup" ? "Popup Notice" : undefined,
           message:
-            kind === "notify" ? "Action triggered in preview!" : undefined,
+            kind === "alert"
+              ? "Alert from VisualForge!"
+              : kind === "popup"
+                ? "This popup was triggered by your flow."
+                : kind === "notify"
+                  ? "Action triggered in preview!"
+                  : undefined,
         },
       };
 
@@ -343,7 +359,26 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       });
     }),
 
-  runLogicForTrigger: (triggerLabelHint) => {
+  deleteLogicNode: (nodeId) =>
+    set((state) =>
+      commitProjectChange(state, {
+        ...state.project,
+        logicNodes: state.project.logicNodes.filter((n) => n.id !== nodeId),
+        logicEdges: state.project.logicEdges.filter(
+          (e) => e.source !== nodeId && e.target !== nodeId,
+        ),
+      }),
+    ),
+
+  deleteLogicEdge: (edgeId) =>
+    set((state) =>
+      commitProjectChange(state, {
+        ...state.project,
+        logicEdges: state.project.logicEdges.filter((e) => e.id !== edgeId),
+      }),
+    ),
+
+  runLogicForTrigger: (buttonId, buttonTextHint) => {
     const { project } = get();
     const triggers = project.logicNodes.filter(
       (n) => n.data.kind === "trigger",
@@ -351,11 +386,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     if (triggers.length === 0) return;
 
     const matchedTrigger =
-      (triggerLabelHint
+      (buttonId
+        ? triggers.find((t) => t.data.sourceComponentId === buttonId)
+        : undefined) ??
+      (buttonTextHint
         ? triggers.find((t) =>
-            t.data.label.toLowerCase().includes(triggerLabelHint.toLowerCase()),
+            t.data.label.toLowerCase().includes(buttonTextHint.toLowerCase()),
           )
-        : undefined) ?? triggers[0];
+        : undefined) ??
+      triggers[0];
 
     const outgoingEdges = project.logicEdges.filter(
       (e) => e.source === matchedTrigger.id,
@@ -380,6 +419,25 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           }));
           return;
         }
+      }
+
+      if (actionNode.data.kind === "alert") {
+        window.alert(actionNode.data.message || "Alert triggered!");
+        set({
+          statusMessage: `Logic: showed alert "${actionNode.data.message || "Alert triggered!"}".`,
+        });
+        return;
+      }
+
+      if (actionNode.data.kind === "popup") {
+        set({
+          popupModal: {
+            title: actionNode.data.title || "Popup",
+            message: actionNode.data.message || "Popup triggered!",
+          },
+          statusMessage: `Logic: opened popup "${actionNode.data.title || "Popup"}".`,
+        });
+        return;
       }
 
       if (actionNode.data.kind === "notify") {

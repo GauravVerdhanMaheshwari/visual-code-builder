@@ -38,6 +38,7 @@ export default function App() {
   const isPreview = useEditorStore((s) => s.isPreview);
   const previewViewport = useEditorStore((s) => s.previewViewport);
   const statusMessage = useEditorStore((s) => s.statusMessage);
+  const popupModal = useEditorStore((s) => s.popupModal);
   const pastCount = useEditorStore((s) => s.past.length);
   const futureCount = useEditorStore((s) => s.future.length);
 
@@ -50,6 +51,7 @@ export default function App() {
   const addPage = useEditorStore((s) => s.addPage);
   const renamePage = useEditorStore((s) => s.renamePage);
   const deletePage = useEditorStore((s) => s.deletePage);
+  const closePopupModal = useEditorStore((s) => s.closePopupModal);
   const newProject = useEditorStore((s) => s.newProject);
   const addComponent = useEditorStore((s) => s.addComponent);
   const moveComponent = useEditorStore((s) => s.moveComponent);
@@ -262,6 +264,32 @@ export default function App() {
         >
           <CanvasRenderer node={project.root} />
         </div>
+
+        {popupModal && (
+          <div
+            onClick={closePopupModal}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl space-y-3"
+            >
+              <h3 className="text-base font-semibold text-slate-900">
+                {popupModal.title}
+              </h3>
+              <p className="text-sm text-slate-600">{popupModal.message}</p>
+              <div className="flex justify-end pt-2">
+                <button
+                  type="button"
+                  onClick={closePopupModal}
+                  className="rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                >
+                  OK
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -297,7 +325,6 @@ export default function App() {
           </div>
         ) : (
           <header className="shrink-0 border-b border-slate-200 bg-white">
-            {/* Primary Compact Row */}
             <div className="flex h-11 items-center justify-between gap-2 px-3">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="font-bold tracking-tight text-slate-900 shrink-0">
@@ -312,7 +339,6 @@ export default function App() {
                   className="rounded border border-transparent px-1.5 py-0.5 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:outline-none truncate max-w-36"
                 />
 
-                {/* Page Controls */}
                 <div className="flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5">
                   <select
                     value={project.activePageId}
@@ -357,7 +383,6 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Mode Switcher */}
                 <div className="flex rounded border border-slate-300 bg-slate-100 p-0.5 text-xs shrink-0">
                   <button
                     type="button"
@@ -390,7 +415,6 @@ export default function App() {
                 )}
               </div>
 
-              {/* Right Quick Actions & Collapse Toggles */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -437,7 +461,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* Collapsible Secondary Toolbar */}
             {isToolbarExpanded && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-xs">
                 <div className="flex items-center gap-1.5">

@@ -5,12 +5,33 @@ import {
   Controls,
   ReactFlow,
   type Connection,
-  type OnEdgesChange,
-  type OnNodesChange,
+  type EdgeChangeset,
+  type NodeChangeset,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
 import { useEditorStore } from "../store/useEditorStore";
-import type { LogicFlowEdge, LogicFlowNode } from "../types/editor";
+import type {
+  ComponentNode,
+  LogicFlowEdge,
+  LogicFlowNode,
+} from "../types/editor";
+
+function collectButtonNodes(
+  node: ComponentNode,
+  pageName: string,
+): Array<{ id: string; label: string }> {
+  const results: Array<{ id: string; label: string }> = [];
+  if (node.type === "button") {
+    results.push({
+      id: node.id,
+      label: `${node.props.text || "Button"} (${pageName} · ${node.id})`,
+    });
+  }
+  for (const child of node.children) {
+    results.push(...collectButtonNodes(child, pageName));
+  }
+  return results;
+}
 
 export const LogicEditor: React.FC = () => {
   const logicNodes = useEditorStore((s) => s.project.logicNodes);
@@ -19,9 +40,14 @@ export const LogicEditor: React.FC = () => {
   const addLogicNode = useEditorStore((s) => s.addLogicNode);
   const setLogicGraph = useEditorStore((s) => s.setLogicGraph);
   const updateLogicNodeData = useEditorStore((s) => s.updateLogicNodeData);
+  const deleteLogicNode = useEditorStore((s) => s.deleteLogicNode);
+  const deleteLogicEdge = useEditorStore((s) => s.deleteLogicEdge);
 
   const [selectedLogicNodeId, setSelectedLogicNodeId] = useState<string | null>(
     logicNodes[0]?.id ?? null,
+  );
+  const [selectedLogicEdgeId, setSelectedLogicEdgeId] = useState<string | null>(
+    null,
   );
 
   useEffect(() => {
@@ -33,16 +59,25 @@ export const LogicEditor: React.FC = () => {
     }
   }, [logicNodes, selectedLogicNodeId]);
 
-  const onNodesChange: OnNodesChange<LogicFlowNode> = useCallback(
-    (changes) => {
+  useEffect(() => {
+    if (
+      selectedLogicEdgeId &&
+      !logicEdges.some((e) => e.id === selectedLogicEdgeId)
+    ) {
+      setSelectedLogicEdgeId(null);
+    }
+  }, [logicEdges, selectedLogicEdgeId]);
+
+  const onNodesChange = useCallback(
+    (changes: NodeChangeset<LogicFlowNode>) => {
       const nextNodes = changes.applyTo(logicNodes);
       setLogicGraph(nextNodes, logicEdges);
     },
     [logicNodes, logicEdges, setLogicGraph],
   );
 
-  const onEdgesChange: OnEdgesChange<LogicFlowEdge> = useCallback(
-    (changes) => {
+  const onEdgesChange = useCallback(
+    (changes: EdgeChangeset<LogicFlowEdge>) => {
       const nextEdges = changes.applyTo(logicEdges);
       setLogicGraph(logicNodes, nextEdges);
     },
@@ -63,12 +98,16 @@ export const LogicEditor: React.FC = () => {
   const selectedLogicNode =
     logicNodes.find((n) => n.id === selectedLogicNodeId) ?? null;
 
+  const buttonOptions = pages.flatMap((page) =>
+    collectButtonNodes(page.root, page.name),
+  );
+
   return (
     <div className="flex flex-1 overflow-hidden bg-slate-50">
       <div className="flex flex-1 flex-col">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 mr-1">
               Logic Nodes
             </span>
             <button
@@ -87,6 +126,20 @@ export const LogicEditor: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => addLogicNode("popup")}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              + Popup
+            </button>
+            <button
+              type="button"
+              onClick={() => addLogicNode("alert")}
+              className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              + Alert
+            </button>
+            <button
+              type="button"
               onClick={() => addLogicNode("notify")}
               className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
@@ -94,7 +147,7 @@ export const LogicEditor: React.FC = () => {
             </button>
           </div>
           <span className="text-xs text-slate-500">
-            Drag from a node handle to another node to connect actions.
+            Drag from a handle to connect a Trigger to an Action.
           </span>
         </div>
 
@@ -105,7 +158,14 @@ export const LogicEditor: React.FC = () => {
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
-            onNodeClick={(_, node) => setSelectedLogicNodeId(node.id)}
+            onNodeClick={(_, node) => {
+              setSelectedLogicNodeId(node.id);
+              setSelectedLogicEdgeId(null);
+            }}
+            onEdgeClick={(_, edge) => {
+              setSelectedLogicEdgeId(edge.id);
+              setSelectedLogicNodeId(null);
+            }}
             fitView
           >
             <Background />
@@ -114,25 +174,29 @@ export const LogicEditor: React.FC = () => {
         </div>
       </div>
 
-      <aside className="w-72 shrink-0 border-l border-slate-200 bg-white p-4 space-y-3 overflow-y-auto">
+      <aside className="w-72 shrink-0 border-l border-slate-200 bg-white p-4 space-y-4 overflow-y-auto">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           Logic Inspector
         </h2>
 
-        {!selectedLogicNode ? (
-          <p className="text-xs text-slate-500">
-            Click a node in the flow graph to configure its label, target page,
-            or message.
-          </p>
-        ) : (
+        {selectedLogicNode ? (
           <div className="space-y-3">
-            <div>
-              <span className="text-[11px] font-mono uppercase text-blue-600">
-                {selectedLogicNode.data.kind}
-              </span>
-              <p className="text-xs text-slate-400 font-mono">
-                {selectedLogicNode.id}
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[11px] font-mono uppercase text-blue-600">
+                  {selectedLogicNode.data.kind}
+                </span>
+                <p className="text-xs text-slate-400 font-mono">
+                  {selectedLogicNode.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => deleteLogicNode(selectedLogicNode.id)}
+                className="rounded border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-100"
+              >
+                Delete
+              </button>
             </div>
 
             <label className="block text-xs font-medium text-slate-700">
@@ -148,6 +212,28 @@ export const LogicEditor: React.FC = () => {
                 className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
               />
             </label>
+
+            {selectedLogicNode.data.kind === "trigger" && (
+              <label className="block text-xs font-medium text-slate-700">
+                Source Button
+                <select
+                  value={selectedLogicNode.data.sourceComponentId ?? ""}
+                  onChange={(e) =>
+                    updateLogicNodeData(selectedLogicNode.id, {
+                      sourceComponentId: e.target.value || undefined,
+                    })
+                  }
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm"
+                >
+                  <option value="">Any / First Trigger Fallback</option>
+                  {buttonOptions.map((btn) => (
+                    <option key={btn.id} value={btn.id}>
+                      {btn.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {selectedLogicNode.data.kind === "navigate" && (
               <label className="block text-xs font-medium text-slate-700">
@@ -170,9 +256,27 @@ export const LogicEditor: React.FC = () => {
               </label>
             )}
 
-            {selectedLogicNode.data.kind === "notify" && (
+            {selectedLogicNode.data.kind === "popup" && (
               <label className="block text-xs font-medium text-slate-700">
-                Status Message
+                Popup Title
+                <input
+                  type="text"
+                  value={selectedLogicNode.data.title ?? ""}
+                  onChange={(e) =>
+                    updateLogicNodeData(selectedLogicNode.id, {
+                      title: e.target.value,
+                    })
+                  }
+                  className="mt-1 w-full rounded border border-slate-300 px-2.5 py-1.5 text-sm"
+                />
+              </label>
+            )}
+
+            {(selectedLogicNode.data.kind === "popup" ||
+              selectedLogicNode.data.kind === "alert" ||
+              selectedLogicNode.data.kind === "notify") && (
+              <label className="block text-xs font-medium text-slate-700">
+                Message
                 <input
                   type="text"
                   value={selectedLogicNode.data.message ?? ""}
@@ -185,6 +289,49 @@ export const LogicEditor: React.FC = () => {
                 />
               </label>
             )}
+          </div>
+        ) : selectedLogicEdgeId ? (
+          <div className="space-y-2">
+            <p className="text-xs font-mono text-slate-500">
+              Edge: {selectedLogicEdgeId}
+            </p>
+            <button
+              type="button"
+              onClick={() => deleteLogicEdge(selectedLogicEdgeId)}
+              className="rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+            >
+              Delete Connection
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            Click a node or connection in the flow graph to inspect or delete
+            it.
+          </p>
+        )}
+
+        {logicEdges.length > 0 && (
+          <div className="border-t border-slate-200 pt-3 space-y-1.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Connections ({logicEdges.length})
+            </h3>
+            {logicEdges.map((edge) => (
+              <div
+                key={edge.id}
+                className="flex items-center justify-between rounded bg-slate-50 px-2 py-1 text-[11px] text-slate-600"
+              >
+                <span className="truncate font-mono">
+                  {edge.source} → {edge.target}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => deleteLogicEdge(edge.id)}
+                  className="ml-2 text-red-600 hover:underline shrink-0"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </aside>

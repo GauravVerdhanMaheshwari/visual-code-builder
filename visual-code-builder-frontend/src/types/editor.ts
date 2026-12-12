@@ -46,12 +46,19 @@ export interface PageDocument {
   root: ComponentNode;
 }
 
-export type LogicNodeKind = "trigger" | "navigate" | "notify";
+export type LogicNodeKind =
+  | "trigger"
+  | "navigate"
+  | "notify"
+  | "alert"
+  | "popup";
 
 export interface LogicFlowNodeData {
   label: string;
   kind: LogicNodeKind;
+  sourceComponentId?: string;
   targetPageId?: string;
+  title?: string;
   message?: string;
   [key: string]: unknown;
 }

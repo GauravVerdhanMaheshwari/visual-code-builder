@@ -54,7 +54,10 @@ function normalizeLogicNodes(raw: unknown): LogicFlowNode[] {
       const pos = n.position as { x: number; y: number };
       const data = n.data as Record<string, unknown>;
       const kind =
-        data.kind === "navigate" || data.kind === "notify"
+        data.kind === "navigate" ||
+        data.kind === "notify" ||
+        data.kind === "alert" ||
+        data.kind === "popup"
           ? data.kind
           : "trigger";
       return {
@@ -63,10 +66,15 @@ function normalizeLogicNodes(raw: unknown): LogicFlowNode[] {
         data: {
           label: typeof data.label === "string" ? data.label : "Logic Node",
           kind,
+          sourceComponentId:
+            typeof data.sourceComponentId === "string"
+              ? data.sourceComponentId
+              : undefined,
           targetPageId:
             typeof data.targetPageId === "string"
               ? data.targetPageId
               : undefined,
+          title: typeof data.title === "string" ? data.title : undefined,
           message: typeof data.message === "string" ? data.message : undefined,
         },
       };

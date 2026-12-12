@@ -100,7 +100,7 @@ export const CanvasRenderer: React.FC<CanvasRendererProps> = ({ node }) => {
             style={style}
             onClick={() => {
               if (isPreview) {
-                runLogicForTrigger(node.props.text);
+                runLogicForTrigger(node.id, node.props.text);
               }
             }}
             className="w-fit px-4 py-2 font-medium cursor-pointer"
