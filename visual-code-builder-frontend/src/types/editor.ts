@@ -3,9 +3,12 @@ export type ComponentType =
   | "container"
   | "heading"
   | "paragraph"
-  | "button";
+  | "text"
+  | "button"
+  | "image"
+  | "input";
 
-export type LayoutMode = "block" | "flex";
+export type LayoutMode = "block" | "flex" | "grid" | "absolute";
 export type FlexDirection = "row" | "column";
 export type JustifyContent =
   | "flex-start"
@@ -20,6 +23,9 @@ export interface ComponentProps {
   color?: string;
   backgroundColor?: string;
   borderRadius?: number;
+  src?: string;
+  alt?: string;
+  placeholder?: string;
 }
 
 export interface ComponentLayout {
@@ -29,6 +35,9 @@ export interface ComponentLayout {
   padding?: number;
   justifyContent?: JustifyContent;
   alignItems?: AlignItems;
+  columns?: number;
+  x?: number;
+  y?: number;
 }
 
 export interface ComponentNode {

@@ -93,9 +93,20 @@ export const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
   onAdd,
 }) => {
   const root = useEditorStore((s) => s.project.root);
+  const setEditorMode = useEditorStore((s) => s.setEditorMode);
 
   return (
     <aside className="w-60 shrink-0 flex flex-col border-r border-slate-200 bg-white overflow-hidden">
+      <div className="border-b border-slate-200 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setEditorMode("logic")}
+          className="w-full rounded border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-left text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+        >
+          ← Pages &amp; Logic Graph
+        </button>
+      </div>
+
       <div className="border-b border-slate-200 p-3 space-y-2">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
           Components
