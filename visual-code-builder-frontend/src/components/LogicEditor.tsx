@@ -68,6 +68,38 @@ export const LogicEditor: React.FC = () => {
     }
   }, [logicEdges, selectedLogicEdgeId]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey) return;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+      if (isTyping) return;
+
+      if (e.key === "Delete" || e.key === "Backspace") {
+        if (selectedLogicNodeId) {
+          e.preventDefault();
+          deleteLogicNode(selectedLogicNodeId);
+        } else if (selectedLogicEdgeId) {
+          e.preventDefault();
+          deleteLogicEdge(selectedLogicEdgeId);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    selectedLogicNodeId,
+    selectedLogicEdgeId,
+    deleteLogicNode,
+    deleteLogicEdge,
+  ]);
+
   const onNodesChange = useCallback(
     (changes: NodeChangeset<LogicFlowNode>) => {
       const nextNodes = changes.applyTo(logicNodes);

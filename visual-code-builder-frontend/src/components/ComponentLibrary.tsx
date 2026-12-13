@@ -1,50 +1,46 @@
 import React from "react";
 import { useDraggable } from "@dnd-kit/core";
-import { CSS } from "@dnd-kit/utilities";
 import { useEditorStore } from "../store/useEditorStore";
 import type { ComponentNode, ComponentType } from "../types/editor";
-import { findNodeById } from "../utils/tree";
 
-const COMPONENTS: { type: ComponentType; label: string }[] = [
+interface ComponentLibraryProps {
+  onAdd: (type: ComponentType) => void;
+}
+
+const LIBRARY_ITEMS: Array<{ type: ComponentType; label: string }> = [
+  { type: "section", label: "Section" },
+  { type: "container", label: "Container" },
   { type: "heading", label: "Heading" },
   { type: "paragraph", label: "Paragraph" },
   { type: "text", label: "Text" },
   { type: "button", label: "Button" },
   { type: "image", label: "Image" },
   { type: "input", label: "Input" },
-  { type: "container", label: "Container" },
-  { type: "section", label: "Section" },
 ];
 
-interface LibraryItemProps {
+const DraggableLibraryButton: React.FC<{
   type: ComponentType;
   label: string;
   onAdd: (type: ComponentType) => void;
-}
-
-const LibraryItem: React.FC<LibraryItemProps> = ({ type, label, onAdd }) => {
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({
-      id: `lib-${type}`,
-      data: { source: "library", componentType: type },
-    });
-
-  const style: React.CSSProperties = {
-    transform: CSS.Translate.toString(transform),
-    opacity: isDragging ? 0.5 : 1,
-  };
+}> = ({ type, label, onAdd }) => {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: `lib-${type}`,
+    data: { source: "library", componentType: type },
+  });
 
   return (
     <button
       ref={setNodeRef}
       type="button"
-      style={style}
+      onClick={() => onAdd(type)}
       {...listeners}
       {...attributes}
-      onClick={() => onAdd(type)}
-      className="rounded border border-slate-200 bg-slate-50 px-2 py-1.5 text-left text-xs font-medium text-slate-700 hover:border-blue-500 hover:bg-blue-50 cursor-grab active:cursor-grabbing"
+      className={`flex items-center justify-between rounded border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50/50 cursor-grab active:cursor-grabbing ${
+        isDragging ? "opacity-50" : ""
+      }`}
     >
-      + {label}
+      <span>{label}</span>
+      <span className="text-[10px] text-slate-400">+ Add</span>
     </button>
   );
 };
@@ -52,97 +48,61 @@ const LibraryItem: React.FC<LibraryItemProps> = ({ type, label, onAdd }) => {
 interface LayerRowProps {
   node: ComponentNode;
   depth: number;
-  selectedId: string | null;
-  targetParentId: string;
-  onSelect: (id: string) => void;
 }
 
-const LayerRow: React.FC<LayerRowProps> = ({
-  node,
-  depth,
-  selectedId,
-  targetParentId,
-  onSelect,
-}) => {
-  const isSelected = selectedId === node.id;
-  const isTargetParent = targetParentId === node.id;
+const LayerRow: React.FC<LayerRowProps> = ({ node, depth }) => {
+  const selectedIds = useEditorStore((s) => s.selectedIds);
+  const selectNode = useEditorStore((s) => s.selectNode);
+  const isSelected = selectedIds.includes(node.id);
+
+  const label = node.props.text || node.props.placeholder || node.id;
 
   return (
     <div>
-      <button
-        type="button"
+      <div
         onClick={(e) => {
           e.stopPropagation();
-          onSelect(node.id);
+          selectNode(node.id, { multi: e.shiftKey || e.metaKey || e.ctrlKey });
         }}
         style={{ paddingLeft: `${depth * 12 + 8}px` }}
-        className={`flex w-full items-center justify-between rounded py-1 pr-2 text-left text-xs transition-colors ${
+        className={`flex cursor-pointer items-center justify-between rounded py-1 pr-2 text-xs transition-colors ${
           isSelected
-            ? "bg-blue-600 text-white font-medium"
+            ? "bg-blue-600 text-white font-medium shadow-2xs"
             : "text-slate-700 hover:bg-slate-100"
         }`}
       >
         <span className="truncate">
-          <span className="font-mono opacity-80">{node.type}</span>
-          {node.props.text ? `: ${node.props.text}` : ""}
-        </span>
-        {isTargetParent && (
           <span
-            className={`ml-1 shrink-0 rounded px-1 py-0.5 text-[9px] uppercase ${
-              isSelected
-                ? "bg-blue-500 text-white"
-                : "bg-slate-200 text-slate-600"
+            className={`mr-1.5 font-mono text-[10px] uppercase ${
+              isSelected ? "text-blue-100" : "text-slate-400"
             }`}
           >
-            Target
+            {node.type}
           </span>
-        )}
-      </button>
+          {label}
+        </span>
+      </div>
       {node.children.map((child) => (
-        <LayerRow
-          key={child.id}
-          node={child}
-          depth={depth + 1}
-          selectedId={selectedId}
-          targetParentId={targetParentId}
-          onSelect={onSelect}
-        />
+        <LayerRow key={child.id} node={child} depth={depth + 1} />
       ))}
     </div>
   );
 };
 
-export const ComponentLibrary: React.FC<{
-  onAdd: (type: ComponentType) => void;
-}> = ({ onAdd }) => {
+export const ComponentLibrary: React.FC<ComponentLibraryProps> = ({
+  onAdd,
+}) => {
   const root = useEditorStore((s) => s.project.root);
-  const selectedId = useEditorStore((s) => s.selectedId);
-  const setSelectedId = useEditorStore((s) => s.setSelectedId);
-
-  const selectedNode = findNodeById(root, selectedId);
-  const targetParentId =
-    selectedNode &&
-    (selectedNode.type === "container" || selectedNode.type === "section")
-      ? selectedNode.id
-      : root.id;
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white overflow-hidden">
-      <div className="p-3 border-b border-slate-200">
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Components
-          </h2>
-          <span
-            className="text-[10px] font-mono text-slate-500 truncate max-w-28"
-            title={targetParentId}
-          >
-            into: {targetParentId}
-          </span>
-        </div>
+    <aside className="w-60 shrink-0 flex flex-col border-r border-slate-200 bg-white overflow-hidden">
+      <div className="border-b border-slate-200 p-3 space-y-2">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          Components
+        </h2>
         <div className="grid grid-cols-2 gap-1.5">
-          {COMPONENTS.map((item) => (
-            <LibraryItem
+          {LIBRARY_ITEMS.map((item) => (
+            <DraggableLibraryButton
               key={item.type}
               type={item.type}
               label={item.label}
@@ -152,19 +112,14 @@ export const ComponentLibrary: React.FC<{
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
-          Layers
-        </h3>
-        <div className="space-y-0.5">
-          <LayerRow
-            node={root}
-            depth={0}
-            selectedId={selectedId}
-            targetParentId={targetParentId}
-            onSelect={setSelectedId}
-          />
+      <div className="flex-1 overflow-y-auto p-3 space-y-1">
+        <div className="flex items-center justify-between mb-1.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Layers
+          </h2>
+          <span className="text-[10px] text-slate-400">Shift+Click multi</span>
         </div>
+        <LayerRow node={root} depth={0} />
       </div>
     </aside>
   );
