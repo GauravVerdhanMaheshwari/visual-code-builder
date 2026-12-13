@@ -12,8 +12,12 @@ import { CanvasRenderer } from "./components/CanvasRenderer";
 import { ComponentLibrary } from "./components/ComponentLibrary";
 import { LogicEditor } from "./components/LogicEditor";
 import { PropertiesPanel } from "./components/PropertiesPanel";
-import { useEditorStore, type PreviewViewport } from "./store/useEditorStore";
-import type { ComponentType } from "./types/editor";
+import {
+  useEditorStore,
+  type PreviewViewport,
+  type QuickButtonActionKind,
+} from "./store/useEditorStore";
+import type { ComponentNode, ComponentType } from "./types/editor";
 import { generateReactComponentCode } from "./utils/codegen";
 import { findNodeById } from "./utils/tree";
 
@@ -23,6 +27,19 @@ const VIEWPORT_WIDTHS: Record<PreviewViewport, string> = {
   mobile: "max-w-sm",
 };
 
+function collectPageButtons(
+  node: ComponentNode,
+): Array<{ id: string; label: string }> {
+  const list: Array<{ id: string; label: string }> = [];
+  if (node.type === "button") {
+    list.push({ id: node.id, label: node.props.text || node.id });
+  }
+  for (const child of node.children) {
+    list.push(...collectPageButtons(child));
+  }
+  return list;
+}
+
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeDragLabel, setActiveDragLabel] = useState<string | null>(null);
@@ -30,6 +47,7 @@ export default function App() {
   const [codeCopied, setCodeCopied] = useState(false);
   const [isToolbarExpanded, setIsToolbarExpanded] = useState(false);
   const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
+  const [isQuickLogicOpen, setIsQuickLogicOpen] = useState(true);
 
   const project = useEditorStore((s) => s.project);
   const selectedId = useEditorStore((s) => s.selectedId);
@@ -52,6 +70,7 @@ export default function App() {
   const renamePage = useEditorStore((s) => s.renamePage);
   const deletePage = useEditorStore((s) => s.deletePage);
   const closePopupModal = useEditorStore((s) => s.closePopupModal);
+  const wireButtonAction = useEditorStore((s) => s.wireButtonAction);
   const newProject = useEditorStore((s) => s.newProject);
   const addComponent = useEditorStore((s) => s.addComponent);
   const moveComponent = useEditorStore((s) => s.moveComponent);
@@ -68,9 +87,32 @@ export default function App() {
   const pasteNode = useEditorStore((s) => s.pasteNode);
   const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
 
+  const pageButtons = collectPageButtons(project.root);
+  const [quickButtonId, setQuickButtonId] = useState<string>(
+    pageButtons[0]?.id ?? "hero-button",
+  );
+  const [quickActionKind, setQuickActionKind] =
+    useState<QuickButtonActionKind>("navigate");
+  const [quickTargetPageId, setQuickTargetPageId] = useState<string>(
+    project.pages.find((p) => p.id !== project.activePageId)?.id ??
+      project.pages[0]?.id ??
+      "page-about",
+  );
+  const [quickTitle, setQuickTitle] = useState("Popup Notice");
+  const [quickMessage, setQuickMessage] = useState("Button clicked!");
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
   );
+
+  React.useEffect(() => {
+    if (
+      pageButtons.length > 0 &&
+      !pageButtons.some((b) => b.id === quickButtonId)
+    ) {
+      setQuickButtonId(pageButtons[0].id);
+    }
+  }, [pageButtons, quickButtonId]);
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -386,6 +428,17 @@ export default function App() {
                 <div className="flex rounded border border-slate-300 bg-slate-100 p-0.5 text-xs shrink-0">
                   <button
                     type="button"
+                    onClick={() => setEditorMode("logic")}
+                    className={`rounded px-2 py-0.5 font-medium ${
+                      editorMode === "logic"
+                        ? "bg-white text-slate-900 shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Pages &amp; Logic
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setEditorMode("design")}
                     className={`rounded px-2 py-0.5 font-medium ${
                       editorMode === "design"
@@ -394,17 +447,6 @@ export default function App() {
                     }`}
                   >
                     Design
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditorMode("logic")}
-                    className={`rounded px-2 py-0.5 font-medium ${
-                      editorMode === "logic"
-                        ? "bg-white text-slate-900 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Logic
                   </button>
                 </div>
 
@@ -565,14 +607,130 @@ export default function App() {
         ) : (
           <div className="flex flex-1 overflow-hidden">
             <ComponentLibrary onAdd={handleAdd} />
-            <main
-              onClick={() => selectNode(null)}
-              className="flex-1 overflow-auto p-6"
-            >
-              <div className="mx-auto max-w-4xl rounded-lg bg-white shadow-sm border border-slate-200 overflow-hidden">
-                <CanvasRenderer node={project.root} />
+            <div className="flex flex-1 flex-col overflow-hidden">
+              <main
+                onClick={() => selectNode(null)}
+                className="flex-1 overflow-auto p-6"
+              >
+                <div className="mx-auto max-w-4xl rounded-lg bg-white shadow-sm border border-slate-200 overflow-hidden">
+                  <CanvasRenderer node={project.root} />
+                </div>
+              </main>
+
+              {/* Quick Logic Connector Strip inside Design Mode */}
+              <div className="shrink-0 border-t border-slate-200 bg-white">
+                <div className="flex items-center justify-between px-4 py-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setIsQuickLogicOpen((prev) => !prev)}
+                    className="font-semibold text-slate-700 hover:text-blue-600"
+                  >
+                    {isQuickLogicOpen
+                      ? "Quick Button Logic ▼"
+                      : "Quick Button Logic ▲"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode("logic")}
+                    className="text-xs font-medium text-indigo-600 hover:underline"
+                  >
+                    Open Full Logic &amp; Schema Graph →
+                  </button>
+                </div>
+
+                {isQuickLogicOpen && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-4 py-2 text-xs">
+                    <span className="text-slate-500 font-medium">Button:</span>
+                    <select
+                      value={quickButtonId}
+                      onChange={(e) => setQuickButtonId(e.target.value)}
+                      className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                    >
+                      {pageButtons.length === 0 ? (
+                        <option value="">No buttons on page</option>
+                      ) : (
+                        pageButtons.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.label} ({b.id})
+                          </option>
+                        ))
+                      )}
+                    </select>
+
+                    <span className="text-slate-500 font-medium">Action:</span>
+                    <select
+                      value={quickActionKind}
+                      onChange={(e) =>
+                        setQuickActionKind(
+                          e.target.value as QuickButtonActionKind,
+                        )
+                      }
+                      className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                    >
+                      <option value="navigate">Redirect to Page</option>
+                      <option value="popup">Popup Modal</option>
+                      <option value="alert">Browser Alert</option>
+                      <option value="notify">Status Notification</option>
+                    </select>
+
+                    {quickActionKind === "navigate" ? (
+                      <select
+                        value={quickTargetPageId}
+                        onChange={(e) => setQuickTargetPageId(e.target.value)}
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                      >
+                        {project.pages.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.path})
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <>
+                        {quickActionKind === "popup" && (
+                          <input
+                            type="text"
+                            value={quickTitle}
+                            onChange={(e) => setQuickTitle(e.target.value)}
+                            placeholder="Popup title"
+                            className="w-32 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                          />
+                        )}
+                        <input
+                          type="text"
+                          value={quickMessage}
+                          onChange={(e) => setQuickMessage(e.target.value)}
+                          placeholder="Message..."
+                          className="w-44 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+                        />
+                      </>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={pageButtons.length === 0}
+                      onClick={() => {
+                        const btn = pageButtons.find(
+                          (b) => b.id === quickButtonId,
+                        );
+                        if (!btn) return;
+                        wireButtonAction({
+                          buttonId: btn.id,
+                          buttonLabel: btn.label,
+                          actionKind: quickActionKind,
+                          targetPageId: quickTargetPageId,
+                          title: quickTitle,
+                          message: quickMessage,
+                        });
+                      }}
+                      className="rounded bg-blue-600 px-3 py-1 font-medium text-white hover:bg-blue-700 disabled:opacity-40"
+                    >
+                      Connect Action
+                    </button>
+                  </div>
+                )}
               </div>
-            </main>
+            </div>
             <PropertiesPanel />
           </div>
         )}

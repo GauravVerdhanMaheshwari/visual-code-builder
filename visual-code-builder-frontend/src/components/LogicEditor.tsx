@@ -74,7 +74,7 @@ const PageShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
         </p>
       </div>
       <span className="text-[10px] text-indigo-600 font-medium">
-        Click to configure
+        Double-click to design
       </span>
       <Handle
         type="source"
@@ -398,7 +398,8 @@ export const LogicEditor: React.FC = () => {
             </button>
           </div>
           <span className="text-xs text-slate-500">
-            Connect shapes via handles · Press Delete/Backspace to remove
+            Double-click a Page shape to edit its UI · Delete/Backspace removes
+            selected
           </span>
         </div>
 
@@ -413,6 +414,12 @@ export const LogicEditor: React.FC = () => {
             onNodeClick={(_, node) => {
               setSelectedLogicNodeId(node.id);
               setSelectedLogicEdgeId(null);
+            }}
+            onNodeDoubleClick={(_, node) => {
+              if (node.data.kind === "page" && node.data.targetPageId) {
+                setActivePage(node.data.targetPageId);
+                setEditorMode("design");
+              }
             }}
             onEdgeClick={(_, edge) => {
               setSelectedLogicEdgeId(edge.id);

@@ -4,6 +4,8 @@ import type {
   LogicFlowNode,
   PageDocument,
   ProjectDocument,
+  ServerField,
+  ServerFieldType,
 } from "../types/editor";
 
 const STORAGE_KEY = "visualforge.project.v1";
@@ -34,6 +36,29 @@ function isPageDocument(value: unknown): value is PageDocument {
   );
 }
 
+function normalizeServerFields(raw: unknown): ServerField[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .filter((f): f is Record<string, unknown> =>
+      Boolean(f && typeof f === "object"),
+    )
+    .filter((f) => typeof f.id === "string" && typeof f.name === "string")
+    .map((f) => {
+      const fieldType: ServerFieldType =
+        f.type === "number" || f.type === "boolean" || f.type === "json"
+          ? f.type
+          : "string";
+      return {
+        id: f.id as string,
+        name: f.name as string,
+        type: fieldType,
+        required: typeof f.required === "boolean" ? f.required : false,
+        defaultValue:
+          typeof f.defaultValue === "string" ? f.defaultValue : undefined,
+      };
+    });
+}
+
 function normalizeLogicNodes(raw: unknown): LogicFlowNode[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -57,11 +82,25 @@ function normalizeLogicNodes(raw: unknown): LogicFlowNode[] {
         data.kind === "navigate" ||
         data.kind === "notify" ||
         data.kind === "alert" ||
-        data.kind === "popup"
+        data.kind === "popup" ||
+        data.kind === "page" ||
+        data.kind === "api-get" ||
+        data.kind === "api-post" ||
+        data.kind === "backend-logic" ||
+        data.kind === "server"
           ? data.kind
           : "trigger";
+
+      const method =
+        data.method === "GET" ||
+        data.method === "POST" ||
+        data.method === "CUSTOM"
+          ? data.method
+          : undefined;
+
       return {
         id: n.id as string,
+        type: typeof n.type === "string" ? n.type : undefined,
         position: { x: pos.x, y: pos.y },
         data: {
           label: typeof data.label === "string" ? data.label : "Logic Node",
@@ -74,8 +113,20 @@ function normalizeLogicNodes(raw: unknown): LogicFlowNode[] {
             typeof data.targetPageId === "string"
               ? data.targetPageId
               : undefined,
+          routePath:
+            typeof data.routePath === "string" ? data.routePath : undefined,
           title: typeof data.title === "string" ? data.title : undefined,
           message: typeof data.message === "string" ? data.message : undefined,
+          method,
+          endpoint:
+            typeof data.endpoint === "string" ? data.endpoint : undefined,
+          handlerCode:
+            typeof data.handlerCode === "string" ? data.handlerCode : undefined,
+          targetServerId:
+            typeof data.targetServerId === "string"
+              ? data.targetServerId
+              : undefined,
+          fields: normalizeServerFields(data.fields),
         },
       };
     });

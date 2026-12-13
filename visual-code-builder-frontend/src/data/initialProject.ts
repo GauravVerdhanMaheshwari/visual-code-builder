@@ -98,7 +98,7 @@ const aboutRoot = {
       id: "about-paragraph",
       type: "paragraph" as const,
       props: {
-        text: "Switch pages from the top bar to design multiple views within one project.",
+        text: "Switch pages from the top bar or double-click a Page shape in the architecture graph.",
         fontSize: 16,
         color: "#475569",
       },
@@ -110,7 +110,7 @@ const aboutRoot = {
 
 export const initialProject: ProjectDocument = {
   id: "proj-visualforge-starter",
-  name: "Landing Page Draft",
+  name: "VisualForge Architecture",
   activePageId: "page-home",
   pages: [
     {
@@ -129,8 +129,30 @@ export const initialProject: ProjectDocument = {
   root: homeRoot,
   logicNodes: [
     {
+      id: "shape-page-home",
+      type: "pageShape",
+      position: { x: 40, y: 70 },
+      data: {
+        label: "Home Page",
+        kind: "page",
+        targetPageId: "page-home",
+        routePath: "/",
+      },
+    },
+    {
+      id: "shape-page-about",
+      type: "pageShape",
+      position: { x: 40, y: 260 },
+      data: {
+        label: "About Page",
+        kind: "page",
+        targetPageId: "page-about",
+        routePath: "/about",
+      },
+    },
+    {
       id: "logic-trigger-hero-btn",
-      position: { x: 60, y: 110 },
+      position: { x: 240, y: 110 },
       data: {
         label: "On Click: Get Started",
         kind: "trigger",
@@ -138,21 +160,44 @@ export const initialProject: ProjectDocument = {
       },
     },
     {
-      id: "logic-nav-about",
-      position: { x: 360, y: 110 },
+      id: "shape-api-signup",
+      type: "backendShape",
+      position: { x: 470, y: 80 },
       data: {
-        label: "Navigate to About",
-        kind: "navigate",
-        targetPageId: "page-about",
+        label: "Create Lead",
+        kind: "api-post",
+        method: "POST",
+        endpoint: "/api/leads",
+        handlerCode: "const created = db.leads.insert(body);\nreturn created;",
+      },
+    },
+    {
+      id: "shape-server-leads",
+      type: "serverShape",
+      position: { x: 740, y: 80 },
+      data: {
+        label: "Leads Schema",
+        kind: "server",
+        fields: [
+          { id: "f-1", name: "id", type: "string", required: true },
+          { id: "f-2", name: "email", type: "string", required: true },
+          { id: "f-3", name: "subscribed", type: "boolean", required: false },
+        ],
       },
     },
   ],
   logicEdges: [
     {
-      id: "edge-hero-btn-about",
+      id: "edge-trigger-to-api",
       source: "logic-trigger-hero-btn",
-      target: "logic-nav-about",
-      label: "click",
+      target: "shape-api-signup",
+      label: "POST",
+    },
+    {
+      id: "edge-api-to-server",
+      source: "shape-api-signup",
+      target: "shape-server-leads",
+      label: "writes",
     },
   ],
 };

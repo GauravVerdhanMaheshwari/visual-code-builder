@@ -32,6 +32,7 @@ export type PreviewViewport = "desktop" | "tablet" | "mobile";
 export type EditorMode = "design" | "logic";
 export type SelectiveCopyMode = "subtree" | "self-only" | "style-only";
 export type SelectiveDeleteMode = "node" | "children-only" | "reset-style";
+export type QuickButtonActionKind = "navigate" | "popup" | "alert" | "notify";
 
 const MAX_HISTORY = 50;
 
@@ -112,6 +113,14 @@ interface EditorState {
   ) => void;
   deleteLogicNode: (nodeId: string) => void;
   deleteLogicEdge: (edgeId: string) => void;
+  wireButtonAction: (opts: {
+    buttonId: string;
+    buttonLabel: string;
+    actionKind: QuickButtonActionKind;
+    targetPageId?: string;
+    title?: string;
+    message?: string;
+  }) => void;
   runLogicForTrigger: (buttonId?: string, buttonTextHint?: string) => void;
 
   addServerField: (nodeId: string) => void;
@@ -168,7 +177,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   future: [],
   selectedId: "hero-heading",
   selectedIds: ["hero-heading"],
-  editorMode: "design",
+  editorMode: "logic",
   isPreview: false,
   previewViewport: "desktop",
   statusMessage: null,
@@ -237,16 +246,28 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const path = `/page-${index}`;
       const root = createBlankRoot();
       const newPage: PageDocument = { id: pageId, name, path, root };
+      const pageShapeNode: LogicFlowNode = {
+        id: `shape-${pageId}`,
+        type: "pageShape",
+        position: { x: 40, y: 70 + state.project.logicNodes.length * 40 },
+        data: {
+          label: `${name} Page`,
+          kind: "page",
+          targetPageId: pageId,
+          routePath: path,
+        },
+      };
       const nextProject: ProjectDocument = {
         ...state.project,
         pages: [...state.project.pages, newPage],
         activePageId: newPage.id,
         root: newPage.root,
+        logicNodes: [...state.project.logicNodes, pageShapeNode],
       };
       return commitProjectChange(state, nextProject, {
         selectedId: root.id,
         selectedIds: [root.id],
-        statusMessage: `Created "${name}" (${path}).`,
+        statusMessage: `Created "${name}" (${path}) and added a Page shape.`,
       });
     }),
 
@@ -452,6 +473,98 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         logicEdges: state.project.logicEdges.filter((e) => e.id !== edgeId),
       }),
     ),
+
+  wireButtonAction: ({
+    buttonId,
+    buttonLabel,
+    actionKind,
+    targetPageId,
+    title,
+    message,
+  }) =>
+    set((state) => {
+      const existingTrigger = state.project.logicNodes.find(
+        (n) =>
+          n.data.kind === "trigger" && n.data.sourceComponentId === buttonId,
+      );
+      const triggerId =
+        existingTrigger?.id ??
+        `logic-trigger-${crypto.randomUUID().slice(0, 6)}`;
+
+      const nextNodes: LogicFlowNode[] = existingTrigger
+        ? state.project.logicNodes.map((n) =>
+            n.id === triggerId
+              ? {
+                  ...n,
+                  data: { ...n.data, label: `On Click: ${buttonLabel}` },
+                }
+              : n,
+          )
+        : [
+            ...state.project.logicNodes,
+            {
+              id: triggerId,
+              position: {
+                x: 220,
+                y: 90 + state.project.logicNodes.length * 45,
+              },
+              data: {
+                label: `On Click: ${buttonLabel}`,
+                kind: "trigger",
+                sourceComponentId: buttonId,
+              },
+            },
+          ];
+
+      const actionId = `logic-${actionKind}-${crypto.randomUUID().slice(0, 6)}`;
+      const linkedPage = state.project.pages.find((p) => p.id === targetPageId);
+      const actionNode: LogicFlowNode = {
+        id: actionId,
+        position: {
+          x: 460,
+          y: 90 + state.project.logicNodes.length * 45,
+        },
+        data: {
+          label:
+            actionKind === "navigate"
+              ? `Go to ${linkedPage?.name || "Page"}`
+              : actionKind === "popup"
+                ? title || "Popup"
+                : actionKind === "alert"
+                  ? "Alert"
+                  : "Notification",
+          kind: actionKind,
+          targetPageId: actionKind === "navigate" ? targetPageId : undefined,
+          title: actionKind === "popup" ? title || "Notice" : undefined,
+          message:
+            actionKind !== "navigate"
+              ? message || `${buttonLabel} action`
+              : undefined,
+        },
+      };
+
+      const nextEdges: LogicFlowEdge[] = [
+        ...state.project.logicEdges,
+        {
+          id: `edge-${crypto.randomUUID().slice(0, 6)}`,
+          source: triggerId,
+          target: actionId,
+          label: actionKind,
+        },
+      ];
+
+      return commitProjectChange(
+        state,
+        {
+          ...state.project,
+          logicNodes: [...nextNodes, actionNode],
+          logicEdges: nextEdges,
+        },
+        {
+          statusMessage: `Wired "${buttonLabel}" -> ${actionNode.data.label}.`,
+        },
+      );
+    }),
 
   runLogicForTrigger: (buttonId, buttonTextHint) => {
     const { project } = get();
