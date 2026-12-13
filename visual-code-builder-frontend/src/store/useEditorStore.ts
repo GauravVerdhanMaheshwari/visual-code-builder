@@ -72,6 +72,37 @@ function createBlankRoot(): ComponentNode {
   };
 }
 
+function buildSimulatedRecord(
+  fields: ServerField[],
+  index: number,
+  selectedFieldIds?: string[],
+): Record<string, unknown> {
+  const activeFields =
+    selectedFieldIds && selectedFieldIds.length > 0
+      ? fields.filter((f) => selectedFieldIds.includes(f.id))
+      : fields;
+
+  const record: Record<string, unknown> = {};
+  for (const field of activeFields) {
+    if (field.defaultValue && field.defaultValue !== "auto") {
+      record[field.name] = field.defaultValue;
+      continue;
+    }
+    if (field.name === "id") {
+      record[field.name] = `rec_${index}`;
+    } else if (field.type === "number") {
+      record[field.name] = index * 10;
+    } else if (field.type === "boolean") {
+      record[field.name] = index % 2 === 1;
+    } else if (field.type === "json") {
+      record[field.name] = { sample: index };
+    } else {
+      record[field.name] = `${field.name}_${index}`;
+    }
+  }
+  return record;
+}
+
 interface EditorState {
   project: ProjectDocument;
   past: ProjectDocument[];
@@ -114,6 +145,8 @@ interface EditorState {
     nodeId: string,
     patch: Partial<LogicFlowNode["data"]>,
   ) => void;
+  toggleMappedField: (backendNodeId: string, fieldId: string) => void;
+  addMockRecord: (serverNodeId: string) => void;
   deleteLogicNode: (nodeId: string) => void;
   deleteLogicEdge: (edgeId: string) => void;
   wireButtonAction: (opts: {
@@ -434,6 +467,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                   },
                 ]
               : undefined,
+          mappedFieldIds:
+            kind === "api-get" ||
+            kind === "api-post" ||
+            kind === "backend-logic"
+              ? []
+              : undefined,
+          mockRecords: kind === "server" ? [] : undefined,
         },
       };
 
@@ -461,6 +501,51 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ...state.project,
         logicNodes: nextNodes,
       });
+    }),
+
+  toggleMappedField: (backendNodeId, fieldId) =>
+    set((state) => {
+      const nextNodes = state.project.logicNodes.map((n) => {
+        if (n.id !== backendNodeId) return n;
+        const current = n.data.mappedFieldIds ?? [];
+        const exists = current.includes(fieldId);
+        const nextMapped = exists
+          ? current.filter((id) => id !== fieldId)
+          : [...current, fieldId];
+        return {
+          ...n,
+          data: { ...n.data, mappedFieldIds: nextMapped },
+        };
+      });
+      return commitProjectChange(state, {
+        ...state.project,
+        logicNodes: nextNodes,
+      });
+    }),
+
+  addMockRecord: (serverNodeId) =>
+    set((state) => {
+      const nextNodes = state.project.logicNodes.map((n) => {
+        if (n.id !== serverNodeId) return n;
+        const fields = n.data.fields ?? [];
+        const existingRecords = n.data.mockRecords ?? [];
+        const nextRecord = buildSimulatedRecord(
+          fields,
+          existingRecords.length + 1,
+        );
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            mockRecords: [...existingRecords, nextRecord],
+          },
+        };
+      });
+      return commitProjectChange(
+        state,
+        { ...state.project, logicNodes: nextNodes },
+        { statusMessage: "Added simulated record to server schema." },
+      );
     }),
 
   deleteLogicNode: (nodeId) =>
@@ -654,16 +739,55 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         actionNode.data.kind === "backend-logic"
       ) {
         const connectedServer = project.logicEdges
-          .filter((e) => e.source === actionNode.id)
-          .map((e) => project.logicNodes.find((n) => n.id === e.target))
+          .filter(
+            (e) => e.source === actionNode.id || e.target === actionNode.id,
+          )
+          .map((e) =>
+            project.logicNodes.find(
+              (n) =>
+                n.id === (e.source === actionNode.id ? e.target : e.source),
+            ),
+          )
           .find((n): n is LogicFlowNode =>
             Boolean(n && n.data.kind === "server"),
           );
 
+        const methodLabel = actionNode.data.method || "API";
+        const endpointLabel = actionNode.data.endpoint || actionNode.data.label;
+
+        if (!connectedServer) {
+          set({
+            statusMessage: `Logic: ran ${methodLabel} ${endpointLabel}.`,
+          });
+          return;
+        }
+
+        const fields = connectedServer.data.fields ?? [];
+        const existingRecords = connectedServer.data.mockRecords ?? [];
+
+        if (actionNode.data.kind === "api-post") {
+          const created = buildSimulatedRecord(
+            fields,
+            existingRecords.length + 1,
+            actionNode.data.mappedFieldIds,
+          );
+          const nextRecords = [...existingRecords, created];
+          set((state) => ({
+            project: {
+              ...state.project,
+              logicNodes: state.project.logicNodes.map((n) =>
+                n.id === connectedServer.id
+                  ? { ...n, data: { ...n.data, mockRecords: nextRecords } }
+                  : n,
+              ),
+            },
+            statusMessage: `POST ${endpointLabel} created mock record #${nextRecords.length} in "${connectedServer.data.label}".`,
+          }));
+          return;
+        }
+
         set({
-          statusMessage: `Logic: ran ${actionNode.data.method || "API"} ${actionNode.data.endpoint || actionNode.data.label}${
-            connectedServer ? ` -> ${connectedServer.data.label}` : ""
-          }.`,
+          statusMessage: `${methodLabel} ${endpointLabel} read ${existingRecords.length} mock record(s) from "${connectedServer.data.label}".`,
         });
         return;
       }
@@ -720,6 +844,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           data: {
             ...n.data,
             fields: n.data.fields.filter((f) => f.id !== fieldId),
+            mappedFieldIds: (n.data.mappedFieldIds ?? []).filter(
+              (id) => id !== fieldId,
+            ),
           },
         };
       });

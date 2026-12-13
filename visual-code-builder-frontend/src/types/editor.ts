@@ -1,41 +1,41 @@
 export type ComponentType =
+  | "section"
+  | "container"
   | "heading"
   | "paragraph"
-  | "text"
-  | "button"
-  | "image"
-  | "input"
-  | "container"
-  | "section";
+  | "button";
 
-export type LayoutMode = "flex" | "grid" | "absolute";
+export type LayoutMode = "block" | "flex";
+export type FlexDirection = "row" | "column";
+export type JustifyContent =
+  | "flex-start"
+  | "center"
+  | "flex-end"
+  | "space-between";
+export type AlignItems = "stretch" | "flex-start" | "center" | "flex-end";
 
-export interface LayoutConfig {
-  mode: LayoutMode;
-  direction?: "row" | "column";
-  gap?: number;
-  padding?: number;
-  columns?: number;
-  x?: number;
-  y?: number;
+export interface ComponentProps {
+  text?: string;
+  fontSize?: number;
+  color?: string;
+  backgroundColor?: string;
+  borderRadius?: number;
 }
 
-export interface NodeProperties {
-  text?: string;
-  src?: string;
-  alt?: string;
-  placeholder?: string;
-  fontSize?: number;
-  backgroundColor?: string;
-  color?: string;
-  borderRadius?: number;
+export interface ComponentLayout {
+  mode: LayoutMode;
+  direction?: FlexDirection;
+  gap?: number;
+  padding?: number;
+  justifyContent?: JustifyContent;
+  alignItems?: AlignItems;
 }
 
 export interface ComponentNode {
   id: string;
   type: ComponentType;
-  props: NodeProperties;
-  layout: LayoutConfig;
+  props: ComponentProps;
+  layout: ComponentLayout;
   children: ComponentNode[];
 }
 
@@ -44,16 +44,6 @@ export interface PageDocument {
   name: string;
   path: string;
   root: ComponentNode;
-}
-
-export type ServerFieldType = "string" | "number" | "boolean" | "json";
-
-export interface ServerField {
-  id: string;
-  name: string;
-  type: ServerFieldType;
-  required?: boolean;
-  defaultValue?: string;
 }
 
 export type LogicNodeKind =
@@ -68,24 +58,31 @@ export type LogicNodeKind =
   | "backend-logic"
   | "server";
 
-export interface LogicFlowNodeData {
+export type ServerFieldType = "string" | "number" | "boolean" | "json";
+
+export interface ServerField {
+  id: string;
+  name: string;
+  type: ServerFieldType;
+  required?: boolean;
+  defaultValue?: string;
+}
+
+export interface LogicFlowNodeData extends Record<string, unknown> {
   label: string;
   kind: LogicNodeKind;
-  // Trigger & Page shape bindings
   sourceComponentId?: string;
   targetPageId?: string;
   routePath?: string;
-  // Popup / Alert / Notify
   title?: string;
   message?: string;
-  // Backend / API shape config
   method?: "GET" | "POST" | "CUSTOM";
   endpoint?: string;
   handlerCode?: string;
   targetServerId?: string;
-  // Server shape schema
   fields?: ServerField[];
-  [key: string]: unknown;
+  mappedFieldIds?: string[];
+  mockRecords?: Array<Record<string, unknown>>;
 }
 
 export interface LogicFlowNode {

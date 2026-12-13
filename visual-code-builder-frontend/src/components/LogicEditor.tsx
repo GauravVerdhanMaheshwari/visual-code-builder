@@ -133,6 +133,11 @@ const BackendShapeNode: React.FC<NodeProps> = ({ data, selected }) => {
       <p className="mt-2 text-xs font-semibold text-slate-900">
         {nodeData.label}
       </p>
+      {(nodeData.mappedFieldIds?.length ?? 0) > 0 && (
+        <p className="mt-1 font-mono text-[10px] text-teal-700">
+          {nodeData.mappedFieldIds!.length} mapped field(s)
+        </p>
+      )}
       {nodeData.handlerCode && (
         <pre className="mt-1.5 max-h-14 overflow-hidden rounded bg-slate-950 p-1.5 font-mono text-[10px] text-slate-200">
           {nodeData.handlerCode}
@@ -150,6 +155,7 @@ const BackendShapeNode: React.FC<NodeProps> = ({ data, selected }) => {
 const ServerShapeNode: React.FC<NodeProps> = ({ data, selected }) => {
   const nodeData = data as LogicFlowNodeData;
   const fields = nodeData.fields ?? [];
+  const records = nodeData.mockRecords ?? [];
 
   return (
     <div
@@ -165,7 +171,7 @@ const ServerShapeNode: React.FC<NodeProps> = ({ data, selected }) => {
           SERVER / SCHEMA
         </span>
         <span className="text-[10px] font-medium text-slate-400">
-          {fields.length} {fields.length === 1 ? "field" : "fields"}
+          {records.length} {records.length === 1 ? "row" : "rows"}
         </span>
       </div>
       <p className="mt-1.5 text-xs font-semibold text-slate-900">
@@ -241,6 +247,8 @@ const LogicEditorInner: React.FC = () => {
   const addLogicNode = useEditorStore((s) => s.addLogicNode);
   const setLogicGraph = useEditorStore((s) => s.setLogicGraph);
   const updateLogicNodeData = useEditorStore((s) => s.updateLogicNodeData);
+  const toggleMappedField = useEditorStore((s) => s.toggleMappedField);
+  const addMockRecord = useEditorStore((s) => s.addMockRecord);
   const deleteLogicNode = useEditorStore((s) => s.deleteLogicNode);
   const deleteLogicEdge = useEditorStore((s) => s.deleteLogicEdge);
   const renamePage = useEditorStore((s) => s.renamePage);
@@ -366,6 +374,25 @@ const LogicEditorInner: React.FC = () => {
     selectedLogicNode?.data.kind === "api-get" ||
     selectedLogicNode?.data.kind === "api-post" ||
     selectedLogicNode?.data.kind === "backend-logic";
+
+  const connectedServers = selectedLogicNode
+    ? logicEdges
+        .filter(
+          (e) =>
+            e.source === selectedLogicNode.id ||
+            e.target === selectedLogicNode.id,
+        )
+        .map((e) =>
+          logicNodes.find(
+            (n) =>
+              n.id ===
+              (e.source === selectedLogicNode.id ? e.target : e.source),
+          ),
+        )
+        .filter((n): n is LogicFlowNode =>
+          Boolean(n && n.data.kind === "server"),
+        )
+    : [];
 
   return (
     <div className="flex flex-1 overflow-hidden bg-slate-50">
@@ -636,11 +663,59 @@ const LogicEditorInner: React.FC = () => {
                     className="mt-1 w-full rounded border border-slate-300 bg-slate-950 p-2 font-mono text-xs text-slate-100"
                   />
                 </label>
+
+                <div className="border-t border-slate-200 pt-2 space-y-1.5">
+                  <span className="block text-xs font-semibold text-slate-700">
+                    Connected Server Field Mapping
+                  </span>
+                  {connectedServers.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">
+                      Connect this shape to a Server / Schema shape to map
+                      fields.
+                    </p>
+                  ) : (
+                    connectedServers.map((srv) => (
+                      <div key={srv.id} className="space-y-1">
+                        <p className="font-mono text-[11px] font-medium text-teal-700">
+                          {srv.data.label}
+                        </p>
+                        {(srv.data.fields ?? []).map((fld) => {
+                          const checked = (
+                            selectedLogicNode.data.mappedFieldIds ?? []
+                          ).includes(fld.id);
+                          return (
+                            <label
+                              key={fld.id}
+                              className="flex items-center justify-between rounded bg-white px-2 py-1 text-[11px] border border-slate-200"
+                            >
+                              <span className="flex items-center gap-1.5 font-mono text-slate-800">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    toggleMappedField(
+                                      selectedLogicNode.id,
+                                      fld.id,
+                                    )
+                                  }
+                                />
+                                {fld.name}
+                              </span>
+                              <span className="font-mono text-[10px] text-slate-400">
+                                {fld.type}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             )}
 
             {selectedLogicNode.data.kind === "server" && (
-              <div className="space-y-2 rounded-lg border border-teal-100 bg-teal-50/40 p-2.5">
+              <div className="space-y-3 rounded-lg border border-teal-100 bg-teal-50/40 p-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-700">
                     Server Fields
@@ -710,6 +785,29 @@ const LogicEditorInner: React.FC = () => {
                     </label>
                   </div>
                 ))}
+
+                <div className="border-t border-teal-200/70 pt-2 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-slate-700">
+                      Simulated Mock Data (
+                      {(selectedLogicNode.data.mockRecords ?? []).length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => addMockRecord(selectedLogicNode.id)}
+                      className="rounded border border-teal-600 bg-white px-2 py-0.5 text-[11px] font-medium text-teal-700 hover:bg-teal-50"
+                    >
+                      + Simulate Record
+                    </button>
+                  </div>
+                  <pre className="max-h-36 overflow-auto rounded bg-slate-950 p-2 font-mono text-[10px] text-emerald-300">
+                    {JSON.stringify(
+                      selectedLogicNode.data.mockRecords ?? [],
+                      null,
+                      2,
+                    )}
+                  </pre>
+                </div>
               </div>
             )}
 

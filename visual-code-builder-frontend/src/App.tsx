@@ -86,6 +86,7 @@ export default function App() {
   const copySelectedNode = useEditorStore((s) => s.copySelectedNode);
   const pasteNode = useEditorStore((s) => s.pasteNode);
   const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
+  const runLogicForTrigger = useEditorStore((s) => s.runLogicForTrigger);
 
   const pageButtons = collectPageButtons(project.root);
   const [quickButtonId, setQuickButtonId] = useState<string>(
@@ -302,6 +303,13 @@ export default function App() {
         </div>
 
         <div
+          onClickCapture={(e) => {
+            const target = e.target as HTMLElement | null;
+            const btn = target?.closest("button");
+            if (!btn) return;
+            const nodeId = btn.dataset.nodeId;
+            runLogicForTrigger(nodeId, btn.textContent ?? undefined);
+          }}
           className={`mx-auto ${VIEWPORT_WIDTHS[previewViewport]} rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden transition-all`}
         >
           <CanvasRenderer node={project.root} />
