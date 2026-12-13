@@ -8,6 +8,7 @@ import type {
   LogicNodeKind,
   PageDocument,
   ProjectDocument,
+  ServerField,
 } from "../types/editor";
 import {
   loadProjectFromStorage,
@@ -112,6 +113,14 @@ interface EditorState {
   deleteLogicNode: (nodeId: string) => void;
   deleteLogicEdge: (edgeId: string) => void;
   runLogicForTrigger: (buttonId?: string, buttonTextHint?: string) => void;
+
+  addServerField: (nodeId: string) => void;
+  updateServerField: (
+    nodeId: string,
+    fieldId: string,
+    patch: Partial<ServerField>,
+  ) => void;
+  removeServerField: (nodeId: string, fieldId: string) => void;
 
   newProject: () => void;
   addComponent: (type: ComponentType, parentId?: string | null) => void;
@@ -301,9 +310,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set((state) => {
       const count = state.project.logicNodes.length;
       const id = `logic-${kind}-${crypto.randomUUID().slice(0, 6)}`;
-      const defaultPageId =
+      const activePage =
+        state.project.pages.find((p) => p.id === state.project.activePageId) ??
+        state.project.pages[0];
+      const defaultTargetPageId =
         state.project.pages.find((p) => p.id !== state.project.activePageId)
-          ?.id ?? state.project.activePageId;
+          ?.id ?? activePage?.id;
 
       const labelMap: Record<LogicNodeKind, string> = {
         trigger: "On Button Click",
@@ -311,16 +323,38 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         notify: "Show Status Message",
         alert: "Browser Alert",
         popup: "Show Popup Modal",
+        page: activePage ? `${activePage.name} Page` : "Page Shape",
+        "api-get": "GET Endpoint",
+        "api-post": "POST Endpoint",
+        "backend-logic": "Backend Logic",
+        server: "Server Model",
       };
 
       const newNode: LogicFlowNode = {
         id,
-        position: { x: 80 + (count % 4) * 180, y: 120 + (count % 3) * 110 },
+        type:
+          kind === "page"
+            ? "pageShape"
+            : kind === "api-get" ||
+                kind === "api-post" ||
+                kind === "backend-logic"
+              ? "backendShape"
+              : kind === "server"
+                ? "serverShape"
+                : undefined,
+        position: { x: 80 + (count % 4) * 210, y: 120 + (count % 3) * 140 },
         data: {
           label: labelMap[kind],
           kind,
           sourceComponentId: kind === "trigger" ? "hero-button" : undefined,
-          targetPageId: kind === "navigate" ? defaultPageId : undefined,
+          targetPageId:
+            kind === "navigate"
+              ? defaultTargetPageId
+              : kind === "page"
+                ? activePage?.id
+                : undefined,
+          routePath:
+            kind === "page" ? (activePage?.path ?? "/page") : undefined,
           title: kind === "popup" ? "Popup Notice" : undefined,
           message:
             kind === "alert"
@@ -330,6 +364,47 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                 : kind === "notify"
                   ? "Action triggered in preview!"
                   : undefined,
+          method:
+            kind === "api-get"
+              ? "GET"
+              : kind === "api-post"
+                ? "POST"
+                : kind === "backend-logic"
+                  ? "CUSTOM"
+                  : undefined,
+          endpoint:
+            kind === "api-get" ||
+            kind === "api-post" ||
+            kind === "backend-logic"
+              ? `/api/resource-${count + 1}`
+              : undefined,
+          handlerCode:
+            kind === "api-get"
+              ? "return db.items.list();"
+              : kind === "api-post"
+                ? "const item = db.items.create(input);\nreturn { ok: true, item };"
+                : kind === "backend-logic"
+                  ? "// Validate input and transform data\nreturn input;"
+                  : undefined,
+          fields:
+            kind === "server"
+              ? [
+                  {
+                    id: `fld-${crypto.randomUUID().slice(0, 6)}`,
+                    name: "id",
+                    type: "string",
+                    required: true,
+                    defaultValue: "auto",
+                  },
+                  {
+                    id: `fld-${crypto.randomUUID().slice(0, 6)}`,
+                    name: "title",
+                    type: "string",
+                    required: true,
+                    defaultValue: "",
+                  },
+                ]
+              : undefined,
         },
       };
 
@@ -404,10 +479,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       .filter((n): n is LogicFlowNode => Boolean(n));
 
     for (const actionNode of downstreamNodes) {
-      if (actionNode.data.kind === "navigate" && actionNode.data.targetPageId) {
-        const targetPage = project.pages.find(
-          (p) => p.id === actionNode.data.targetPageId,
-        );
+      const pageIdToOpen =
+        actionNode.data.kind === "navigate"
+          ? actionNode.data.targetPageId
+          : actionNode.data.kind === "page"
+            ? actionNode.data.targetPageId
+            : undefined;
+
+      if (pageIdToOpen) {
+        const targetPage = project.pages.find((p) => p.id === pageIdToOpen);
         if (targetPage) {
           set((state) => ({
             project: {
@@ -446,8 +526,87 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         });
         return;
       }
+
+      if (
+        actionNode.data.kind === "api-get" ||
+        actionNode.data.kind === "api-post" ||
+        actionNode.data.kind === "backend-logic"
+      ) {
+        const connectedServer = project.logicEdges
+          .filter((e) => e.source === actionNode.id)
+          .map((e) => project.logicNodes.find((n) => n.id === e.target))
+          .find((n): n is LogicFlowNode =>
+            Boolean(n && n.data.kind === "server"),
+          );
+
+        set({
+          statusMessage: `Logic: ran ${actionNode.data.method || "API"} ${actionNode.data.endpoint || actionNode.data.label}${
+            connectedServer ? ` -> ${connectedServer.data.label}` : ""
+          }.`,
+        });
+        return;
+      }
     }
   },
+
+  addServerField: (nodeId) =>
+    set((state) => {
+      const nextNodes = state.project.logicNodes.map((n) => {
+        if (n.id !== nodeId) return n;
+        const existing = n.data.fields ?? [];
+        const nextField: ServerField = {
+          id: `fld-${crypto.randomUUID().slice(0, 6)}`,
+          name: `field_${existing.length + 1}`,
+          type: "string",
+          required: false,
+          defaultValue: "",
+        };
+        return {
+          ...n,
+          data: { ...n.data, fields: [...existing, nextField] },
+        };
+      });
+      return commitProjectChange(state, {
+        ...state.project,
+        logicNodes: nextNodes,
+      });
+    }),
+
+  updateServerField: (nodeId, fieldId, patch) =>
+    set((state) => {
+      const nextNodes = state.project.logicNodes.map((n) => {
+        if (n.id !== nodeId || !n.data.fields) return n;
+        const nextFields = n.data.fields.map((f) =>
+          f.id === fieldId ? { ...f, ...patch } : f,
+        );
+        return {
+          ...n,
+          data: { ...n.data, fields: nextFields },
+        };
+      });
+      return commitProjectChange(state, {
+        ...state.project,
+        logicNodes: nextNodes,
+      });
+    }),
+
+  removeServerField: (nodeId, fieldId) =>
+    set((state) => {
+      const nextNodes = state.project.logicNodes.map((n) => {
+        if (n.id !== nodeId || !n.data.fields) return n;
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            fields: n.data.fields.filter((f) => f.id !== fieldId),
+          },
+        };
+      });
+      return commitProjectChange(state, {
+        ...state.project,
+        logicNodes: nextNodes,
+      });
+    }),
 
   newProject: () => {
     const root = createBlankRoot();

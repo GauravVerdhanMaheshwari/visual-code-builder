@@ -46,20 +46,45 @@ export interface PageDocument {
   root: ComponentNode;
 }
 
+export type ServerFieldType = "string" | "number" | "boolean" | "json";
+
+export interface ServerField {
+  id: string;
+  name: string;
+  type: ServerFieldType;
+  required?: boolean;
+  defaultValue?: string;
+}
+
 export type LogicNodeKind =
   | "trigger"
   | "navigate"
   | "notify"
   | "alert"
-  | "popup";
+  | "popup"
+  | "page"
+  | "api-get"
+  | "api-post"
+  | "backend-logic"
+  | "server";
 
 export interface LogicFlowNodeData {
   label: string;
   kind: LogicNodeKind;
+  // Trigger & Page shape bindings
   sourceComponentId?: string;
   targetPageId?: string;
+  routePath?: string;
+  // Popup / Alert / Notify
   title?: string;
   message?: string;
+  // Backend / API shape config
+  method?: "GET" | "POST" | "CUSTOM";
+  endpoint?: string;
+  handlerCode?: string;
+  targetServerId?: string;
+  // Server shape schema
+  fields?: ServerField[];
   [key: string]: unknown;
 }
 
