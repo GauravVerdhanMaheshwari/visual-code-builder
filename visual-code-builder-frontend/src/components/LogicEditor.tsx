@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   addEdge,
   Background,
@@ -6,10 +6,13 @@ import {
   Handle,
   Position,
   ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
   type Connection,
   type EdgeChangeset,
   type NodeChangeset,
   type NodeProps,
+  type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
 import { useEditorStore } from "../store/useEditorStore";
@@ -17,8 +20,12 @@ import type {
   ComponentNode,
   LogicFlowEdge,
   LogicFlowNode,
+  LogicFlowNodeData,
+  LogicNodeKind,
   ServerFieldType,
 } from "../types/editor";
+
+const LOGIC_MIME = "application/x-visualforge-logic-kind";
 
 function collectButtonNodes(
   node: ComponentNode,
@@ -37,12 +44,10 @@ function collectButtonNodes(
   return results;
 }
 
-const PageShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
-  data,
-  selected,
-}) => {
+const PageShapeNode: React.FC<NodeProps> = ({ data, selected }) => {
+  const nodeData = data as LogicFlowNodeData;
   const pages = useEditorStore((s) => s.project.pages);
-  const linkedPage = pages.find((p) => p.id === data.targetPageId);
+  const linkedPage = pages.find((p) => p.id === nodeData.targetPageId);
 
   return (
     <div
@@ -62,18 +67,18 @@ const PageShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
           PAGE
         </span>
         <span className="truncate font-mono text-[10px] text-slate-400">
-          {data.routePath || linkedPage?.path || "/"}
+          {nodeData.routePath || linkedPage?.path || "/"}
         </span>
       </div>
       <div className="my-auto">
         <p className="line-clamp-2 text-xs font-semibold text-slate-900">
-          {linkedPage?.name || data.label}
+          {linkedPage?.name || nodeData.label}
         </p>
         <p className="mt-0.5 truncate text-[10px] text-slate-500">
-          {data.label}
+          {nodeData.label}
         </p>
       </div>
-      <span className="text-[10px] text-indigo-600 font-medium">
+      <span className="text-[10px] font-medium text-indigo-600">
         Double-click to design
       </span>
       <Handle
@@ -85,15 +90,13 @@ const PageShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
   );
 };
 
-const BackendShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
-  data,
-  selected,
-}) => {
+const BackendShapeNode: React.FC<NodeProps> = ({ data, selected }) => {
+  const nodeData = data as LogicFlowNodeData;
   const method =
-    data.method ||
-    (data.kind === "api-get"
+    nodeData.method ||
+    (nodeData.kind === "api-get"
       ? "GET"
-      : data.kind === "api-post"
+      : nodeData.kind === "api-post"
         ? "POST"
         : "CUSTOM");
 
@@ -124,13 +127,15 @@ const BackendShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
           {method}
         </span>
         <span className="truncate font-mono text-[11px] text-slate-600">
-          {data.endpoint || "/api/..."}
+          {nodeData.endpoint || "/api/..."}
         </span>
       </div>
-      <p className="mt-2 text-xs font-semibold text-slate-900">{data.label}</p>
-      {data.handlerCode && (
+      <p className="mt-2 text-xs font-semibold text-slate-900">
+        {nodeData.label}
+      </p>
+      {nodeData.handlerCode && (
         <pre className="mt-1.5 max-h-14 overflow-hidden rounded bg-slate-950 p-1.5 font-mono text-[10px] text-slate-200">
-          {data.handlerCode}
+          {nodeData.handlerCode}
         </pre>
       )}
       <Handle
@@ -142,11 +147,9 @@ const BackendShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
   );
 };
 
-const ServerShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
-  data,
-  selected,
-}) => {
-  const fields = data.fields ?? [];
+const ServerShapeNode: React.FC<NodeProps> = ({ data, selected }) => {
+  const nodeData = data as LogicFlowNodeData;
+  const fields = nodeData.fields ?? [];
 
   return (
     <div
@@ -166,7 +169,7 @@ const ServerShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
         </span>
       </div>
       <p className="mt-1.5 text-xs font-semibold text-slate-900">
-        {data.label}
+        {nodeData.label}
       </p>
       <div className="mt-2 space-y-1">
         {fields.length === 0 ? (
@@ -199,13 +202,39 @@ const ServerShapeNode: React.FC<NodeProps<LogicFlowNode>> = ({
   );
 };
 
-const NODE_TYPES = {
+const NODE_TYPES: NodeTypes = {
   pageShape: PageShapeNode,
   backendShape: BackendShapeNode,
   serverShape: ServerShapeNode,
 };
 
-export const LogicEditor: React.FC = () => {
+const DraggableShapeButton: React.FC<{
+  kind: LogicNodeKind;
+  label: string;
+  className: string;
+  onAdd: (kind: LogicNodeKind) => void;
+}> = ({ kind, label, className, onAdd }) => {
+  return (
+    <button
+      type="button"
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData(LOGIC_MIME, kind);
+        e.dataTransfer.setData("text/plain", kind);
+        e.dataTransfer.effectAllowed = "copy";
+      }}
+      onClick={() => onAdd(kind)}
+      className={`${className} cursor-grab active:cursor-grabbing`}
+    >
+      {label}
+    </button>
+  );
+};
+
+const LogicEditorInner: React.FC = () => {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const { screenToFlowPosition } = useReactFlow();
+
   const logicNodes = useEditorStore((s) => s.project.logicNodes);
   const logicEdges = useEditorStore((s) => s.project.logicEdges);
   const pages = useEditorStore((s) => s.project.pages);
@@ -305,6 +334,27 @@ export const LogicEditor: React.FC = () => {
     [logicNodes, logicEdges, setLogicGraph],
   );
 
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }, []);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      const rawKind = (e.dataTransfer.getData(LOGIC_MIME) ||
+        e.dataTransfer.getData("text/plain")) as LogicNodeKind;
+      if (!rawKind) return;
+
+      const position = screenToFlowPosition({
+        x: e.clientX,
+        y: e.clientY,
+      });
+      addLogicNode(rawKind, position);
+    },
+    [screenToFlowPosition, addLogicNode],
+  );
+
   const selectedLogicNode =
     logicNodes.find((n) => n.id === selectedLogicNodeId) ?? null;
 
@@ -323,87 +373,81 @@ export const LogicEditor: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 mr-1">
-              Shapes &amp; Logic
+              Drag or Click Shapes
             </span>
-            <button
-              type="button"
-              onClick={() => addLogicNode("page")}
+            <DraggableShapeButton
+              kind="page"
+              label="+ Page Shape"
+              onAdd={addLogicNode}
               className="rounded border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
-            >
-              + Page Shape
-            </button>
-            <button
-              type="button"
-              onClick={() => addLogicNode("api-get")}
+            />
+            <DraggableShapeButton
+              kind="api-get"
+              label="+ GET API"
+              onAdd={addLogicNode}
               className="rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
-            >
-              + GET API
-            </button>
-            <button
-              type="button"
-              onClick={() => addLogicNode("api-post")}
+            />
+            <DraggableShapeButton
+              kind="api-post"
+              label="+ POST API"
+              onAdd={addLogicNode}
               className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100"
-            >
-              + POST API
-            </button>
-            <button
-              type="button"
-              onClick={() => addLogicNode("backend-logic")}
+            />
+            <DraggableShapeButton
+              kind="backend-logic"
+              label="+ Logic Block"
+              onAdd={addLogicNode}
               className="rounded border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-medium text-purple-700 hover:bg-purple-100"
-            >
-              + Logic Block
-            </button>
-            <button
-              type="button"
-              onClick={() => addLogicNode("server")}
+            />
+            <DraggableShapeButton
+              kind="server"
+              label="+ Server Schema"
+              onAdd={addLogicNode}
               className="rounded border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100"
-            >
-              + Server Schema
-            </button>
+            />
             <span className="mx-1 h-4 w-px bg-slate-200" />
-            <button
-              type="button"
-              onClick={() => addLogicNode("trigger")}
+            <DraggableShapeButton
+              kind="trigger"
+              label="+ Trigger"
+              onAdd={addLogicNode}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              + Trigger
-            </button>
-            <button
-              type="button"
-              onClick={() => addLogicNode("navigate")}
+            />
+            <DraggableShapeButton
+              kind="navigate"
+              label="+ Navigate"
+              onAdd={addLogicNode}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              + Navigate
-            </button>
-            <button
-              type="button"
-              onClick={() => addLogicNode("popup")}
+            />
+            <DraggableShapeButton
+              kind="popup"
+              label="+ Popup"
+              onAdd={addLogicNode}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              + Popup
-            </button>
-            <button
-              type="button"
-              onClick={() => addLogicNode("alert")}
+            />
+            <DraggableShapeButton
+              kind="alert"
+              label="+ Alert"
+              onAdd={addLogicNode}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              + Alert
-            </button>
-            <button
-              type="button"
-              onClick={() => addLogicNode("notify")}
+            />
+            <DraggableShapeButton
+              kind="notify"
+              label="+ Notify"
+              onAdd={addLogicNode}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
-              + Notify
-            </button>
+            />
           </div>
           <span className="text-xs text-slate-500">
-            Double-click a Page shape to edit its UI · Delete/Backspace removes
-            selected
+            Drag shapes onto canvas · Double-click Page to design · Del removes
           </span>
         </div>
 
-        <div className="flex-1">
+        <div
+          ref={wrapperRef}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+          className="flex-1"
+        >
           <ReactFlow
             nodes={logicNodes}
             edges={logicEdges}
@@ -416,8 +460,9 @@ export const LogicEditor: React.FC = () => {
               setSelectedLogicEdgeId(null);
             }}
             onNodeDoubleClick={(_, node) => {
-              if (node.data.kind === "page" && node.data.targetPageId) {
-                setActivePage(node.data.targetPageId);
+              const d = node.data as LogicFlowNodeData;
+              if (d.kind === "page" && d.targetPageId) {
+                setActivePage(d.targetPageId);
                 setEditorMode("design");
               }
             }}
@@ -760,8 +805,8 @@ export const LogicEditor: React.FC = () => {
           </div>
         ) : (
           <p className="text-xs text-slate-500">
-            Click a Page, GET/POST, Logic, Server, or Trigger shape to inspect
-            or edit it.
+            Drag or click a Page, GET/POST, Logic, Server, or Trigger shape to
+            inspect or edit it.
           </p>
         )}
 
@@ -793,3 +838,9 @@ export const LogicEditor: React.FC = () => {
     </div>
   );
 };
+
+export const LogicEditor: React.FC = () => (
+  <ReactFlowProvider>
+    <LogicEditorInner />
+  </ReactFlowProvider>
+);

@@ -105,7 +105,10 @@ interface EditorState {
   renamePage: (pageId: string, name: string, path?: string) => void;
   deletePage: (pageId: string) => void;
 
-  addLogicNode: (kind: LogicNodeKind) => void;
+  addLogicNode: (
+    kind: LogicNodeKind,
+    position?: { x: number; y: number },
+  ) => void;
   setLogicGraph: (nodes: LogicFlowNode[], edges: LogicFlowEdge[]) => void;
   updateLogicNodeData: (
     nodeId: string,
@@ -327,7 +330,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       });
     }),
 
-  addLogicNode: (kind) =>
+  addLogicNode: (kind, position) =>
     set((state) => {
       const count = state.project.logicNodes.length;
       const id = `logic-${kind}-${crypto.randomUUID().slice(0, 6)}`;
@@ -351,6 +354,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         server: "Server Model",
       };
 
+      const resolvedPosition = position ?? {
+        x: 80 + (count % 4) * 210,
+        y: 120 + (count % 3) * 140,
+      };
+
       const newNode: LogicFlowNode = {
         id,
         type:
@@ -363,7 +371,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               : kind === "server"
                 ? "serverShape"
                 : undefined,
-        position: { x: 80 + (count % 4) * 210, y: 120 + (count % 3) * 140 },
+        position: resolvedPosition,
         data: {
           label: labelMap[kind],
           kind,
