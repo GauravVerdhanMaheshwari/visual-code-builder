@@ -10,52 +10,52 @@ Instead of generating everything through AI, the platform will use a structured 
 
 ## ✨ Planned Features
 
-* **Visual Editor** — Drag and drop UI components onto a canvas.
-* **Logic Builder** — Connect components and define application behavior visually.
-* **Data Flow** — Build workflows using nodes for queries, filters, transformations, and validation.
-* **Database Integration** — Connect databases and perform CRUD operations.
-* **Code Generation** — Generate real React and Node.js code from visual designs and logic.
-* **Project Export** — Export generated applications as standalone projects.
-* **AI Assistance (Future)** — Describe features in natural language and translate them into visual workflows.
-* **Deployment (Future)** — Build and deploy applications directly from the platform.
+- **Visual Editor** — Drag and drop UI components onto a canvas.
+- **Logic Builder** — Connect components and define application behavior visually.
+- **Data Flow** — Build workflows using nodes for queries, filters, transformations, and validation.
+- **Database Integration** — Connect databases and perform CRUD operations.
+- **Code Generation** — Generate real React and Node.js code from visual designs and logic.
+- **Project Export** — Export generated applications as standalone projects.
+- **AI Assistance (Future)** — Describe features in natural language and translate them into visual workflows.
+- **Deployment (Future)** — Build and deploy applications directly from the platform.
 
 ## 🛠️ Planned Tech Stack
 
 The stack is tentative and may evolve as development progresses.
 
-* **Frontend:** React, TypeScript
-* **Visual Editor:** React Flow or a custom canvas
-* **Backend:** Node.js, Express
-* **Code Generation:** Custom intermediate representation (IR) and code-generation engine
-* **Database:** MongoDB or PostgreSQL
-* **AI Integration:** To be explored in later stages
+- **Frontend:** React, TypeScript
+- **Visual Editor:** React Flow or a custom canvas
+- **Backend:** Node.js, Express
+- **Code Generation:** Custom intermediate representation (IR) and code-generation engine
+- **Database:** MongoDB or PostgreSQL
+- **AI Integration:** To be explored in later stages
 
 ## 🗺️ Roadmap
 
 ### Phase 1 — Visual UI Builder
 
-* [ ] Create the drag-and-drop canvas.
-* [ ] Add basic components: text, buttons, inputs, images, and containers.
-* [ ] Store the UI structure in a structured representation.
-* [ ] Generate a working React project.
-* [ ] Export the generated source code.
+- [x] Create the drag-and-drop canvas.
+- [x] Add basic components: text, buttons, inputs, images, and containers.
+- [x] Store the UI structure in a structured representation.
+- [x] Generate a working React project.
+- [x] Export the generated source code.
 
 ### Phase 2 — Application Logic
 
-* [ ] Add events and state management.
-* [ ] Create a visual logic editor.
-* [ ] Connect UI components to application behavior.
+- [ ] Add events and state management.
+- [ ] Create a visual logic editor.
+- [ ] Connect UI components to application behavior.
 
 ### Phase 3 — Backend and Data
 
-* [ ] Generate API endpoints.
-* [ ] Add database connections and CRUD operations.
-* [ ] Support filtering, sorting, and data transformations.
+- [ ] Generate API endpoints.
+- [ ] Add database connections and CRUD operations.
+- [ ] Support filtering, sorting, and data transformations.
 
 ### Phase 4 — AI and Deployment
 
-* [ ] Translate natural-language instructions into application graphs.
-* [ ] Add project building and deployment workflows.
+- [ ] Translate natural-language instructions into application graphs.
+- [ ] Add project building and deployment workflows.
 
 ## 🎯 Long-Term Vision
 
