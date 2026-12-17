@@ -1,294 +1,271 @@
-import type { ComponentNode, ComponentType } from "../types/editor";
+import type {
+  ComponentNode,
+  ComponentProps,
+  ComponentType,
+} from "../types/editor";
+
+function makeId(prefix: string): string {
+  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+}
 
 export function createNode(type: ComponentType): ComponentNode {
-  const id = `${type}-${crypto.randomUUID().slice(0, 8)}`;
-
-  const defaultsByType: Record<ComponentType, ComponentNode> = {
-    heading: {
-      id,
-      type,
-      props: { text: "New Heading", fontSize: 24, color: "#0f172a" },
-      layout: { mode: "flex" },
-      children: [],
-    },
-    paragraph: {
-      id,
-      type,
-      props: {
-        text: "Edit this paragraph in the properties panel.",
-        fontSize: 15,
-        color: "#334155",
-      },
-      layout: { mode: "flex" },
-      children: [],
-    },
-    text: {
-      id,
-      type,
-      props: { text: "Inline text block", fontSize: 14, color: "#334155" },
-      layout: { mode: "flex" },
-      children: [],
-    },
-    button: {
-      id,
-      type,
-      props: {
-        text: "Click Me",
-        fontSize: 14,
-        backgroundColor: "#2563eb",
-        color: "#ffffff",
-        borderRadius: 6,
-      },
-      layout: { mode: "flex" },
-      children: [],
-    },
-    image: {
-      id,
-      type,
-      props: {
-        src: "https://placehold.co/600x240/e2e8f0/334155?text=Image+Placeholder",
-        alt: "Placeholder image",
-        borderRadius: 8,
-      },
-      layout: { mode: "flex" },
-      children: [],
-    },
-    input: {
-      id,
-      type,
-      props: { placeholder: "Enter text...", fontSize: 14, borderRadius: 6 },
-      layout: { mode: "flex" },
-      children: [],
-    },
-    container: {
-      id,
-      type,
-      props: { backgroundColor: "#f1f5f9", borderRadius: 8 },
-      layout: { mode: "flex", direction: "column", gap: 12, padding: 16 },
-      children: [],
-    },
-    section: {
-      id,
-      type,
-      props: { backgroundColor: "#ffffff", borderRadius: 0 },
-      layout: { mode: "flex", direction: "column", gap: 16, padding: 24 },
-      children: [],
-    },
+  const id = makeId(type);
+  const baseLayout: ComponentNode["layout"] = {
+    mode: "flex",
+    direction: "column",
+    gap: 12,
+    padding: 16,
   };
 
-  return defaultsByType[type];
+  switch (type) {
+    case "section":
+      return {
+        id,
+        type,
+        props: { backgroundColor: "#ffffff", color: "#0f172a" },
+        layout: { ...baseLayout, padding: 24 },
+        children: [],
+      };
+    case "container":
+      return {
+        id,
+        type,
+        props: {
+          backgroundColor: "#f8fafc",
+          color: "#0f172a",
+          borderRadius: 12,
+        },
+        layout: { ...baseLayout, padding: 16 },
+        children: [],
+      };
+    case "heading":
+      return {
+        id,
+        type,
+        props: { text: "Heading", fontSize: 24, color: "#0f172a" },
+        layout: { mode: "flex", direction: "row" },
+        children: [],
+      };
+    case "paragraph":
+      return {
+        id,
+        type,
+        props: {
+          text: "Write your paragraph copy here.",
+          fontSize: 16,
+          color: "#475569",
+        },
+        layout: { mode: "flex", direction: "row" },
+        children: [],
+      };
+    case "text":
+      return {
+        id,
+        type,
+        props: { text: "Text block", fontSize: 14, color: "#334155" },
+        layout: { mode: "flex", direction: "row" },
+        children: [],
+      };
+    case "button":
+      return {
+        id,
+        type,
+        props: {
+          text: "Button",
+          fontSize: 14,
+          backgroundColor: "#2563eb",
+          color: "#ffffff",
+          borderRadius: 8,
+        },
+        layout: { mode: "flex", direction: "row", padding: 10 },
+        children: [],
+      };
+    case "image":
+      return {
+        id,
+        type,
+        props: {
+          src: "https://placehold.co/480x220",
+          alt: "Placeholder visual",
+          borderRadius: 8,
+        },
+        layout: { mode: "flex", direction: "row" },
+        children: [],
+      };
+    case "input":
+      return {
+        id,
+        type,
+        props: {
+          placeholder: "Enter value...",
+          bindField: "",
+          fontSize: 14,
+          backgroundColor: "#ffffff",
+          color: "#0f172a",
+          borderRadius: 6,
+        },
+        layout: { mode: "flex", direction: "row", padding: 8 },
+        children: [],
+      };
+  }
 }
 
 export function findNodeById(
   root: ComponentNode,
-  targetId: string | null,
+  id: string | null | undefined,
 ): ComponentNode | null {
-  if (!targetId) return null;
-  if (root.id === targetId) return root;
+  if (!id) return null;
+  if (root.id === id) return root;
   for (const child of root.children) {
-    const found = findNodeById(child, targetId);
+    const found = findNodeById(child, id);
     if (found) return found;
   }
   return null;
 }
 
+export function getNodePath(
+  root: ComponentNode,
+  targetId: string | null | undefined,
+): ComponentNode[] {
+  if (!targetId) return [];
+  if (root.id === targetId) return [root];
+  for (const child of root.children) {
+    const sub = getNodePath(child, targetId);
+    if (sub.length > 0) return [root, ...sub];
+  }
+  return [];
+}
+
+function isContainerType(type: ComponentType): boolean {
+  return type === "section" || type === "container";
+}
+
+function findParentContainerId(
+  root: ComponentNode,
+  targetId: string,
+  currentParentId: string = root.id,
+): string {
+  if (root.id === targetId) {
+    return isContainerType(root.type) ? root.id : currentParentId;
+  }
+  for (const child of root.children) {
+    if (child.id === targetId) {
+      return isContainerType(child.type) ? child.id : currentParentId;
+    }
+    const found = findParentContainerId(child, targetId, currentParentId);
+    if (found !== currentParentId) return found;
+  }
+  return currentParentId;
+}
+
 export function insertNodeIntoTree(
   root: ComponentNode,
-  parentId: string,
+  targetId: string,
   newNode: ComponentNode,
 ): ComponentNode {
-  const canAcceptChildren =
-    root.type === "container" || root.type === "section";
-  if (root.id === parentId && canAcceptChildren) {
-    return { ...root, children: [...root.children, newNode] };
+  const resolvedContainerId = findParentContainerId(root, targetId);
+
+  function insertRec(node: ComponentNode): ComponentNode {
+    if (node.id === resolvedContainerId && isContainerType(node.type)) {
+      return {
+        ...node,
+        children: [...node.children, newNode],
+      };
+    }
+    if (node.children.length === 0) return node;
+    return {
+      ...node,
+      children: node.children.map(insertRec),
+    };
   }
-  return {
-    ...root,
-    children: root.children.map((child) =>
-      insertNodeIntoTree(child, parentId, newNode),
-    ),
-  };
+
+  return insertRec(root);
 }
 
-export function updateNodeInTree(
+export function removeNodeFromTree(
   root: ComponentNode,
-  targetId: string,
-  updater: (node: ComponentNode) => ComponentNode,
-): ComponentNode {
-  if (root.id === targetId) {
-    return updater(root);
-  }
-  return {
-    ...root,
-    children: root.children.map((child) =>
-      updateNodeInTree(child, targetId, updater),
-    ),
-  };
-}
-
-export function deleteNodeFromTree(
-  root: ComponentNode,
-  targetId: string,
-): ComponentNode {
-  if (root.id === targetId) return root; // Protect root section
-  return {
-    ...root,
-    children: root.children
-      .filter((child) => child.id !== targetId)
-      .map((child) => deleteNodeFromTree(child, targetId)),
-  };
-}
-
-export function isDescendantOrSelf(
-  root: ComponentNode,
-  ancestorId: string,
-  targetId: string,
-): boolean {
-  const ancestor = findNodeById(root, ancestorId);
-  if (!ancestor) return false;
-  return findNodeById(ancestor, targetId) !== null;
-}
-
-function removeNodeWithExtract(
-  root: ComponentNode,
-  targetId: string,
+  nodeId: string,
 ): { nextRoot: ComponentNode; removed: ComponentNode | null } {
-  if (root.id === targetId) {
-    return { nextRoot: root, removed: null }; // Root cannot be moved
+  if (root.id === nodeId) {
+    return { nextRoot: root, removed: null };
   }
 
-  let removed: ComponentNode | null = null;
+  let removedNode: ComponentNode | null = null;
   const nextChildren: ComponentNode[] = [];
 
   for (const child of root.children) {
-    if (child.id === targetId) {
-      removed = child;
+    if (child.id === nodeId) {
+      removedNode = child;
       continue;
     }
-    const res = removeNodeWithExtract(child, targetId);
+    const res = removeNodeFromTree(child, nodeId);
     if (res.removed) {
-      removed = res.removed;
+      removedNode = res.removed;
     }
     nextChildren.push(res.nextRoot);
   }
 
   return {
     nextRoot: { ...root, children: nextChildren },
-    removed,
+    removed: removedNode,
   };
 }
 
-function insertBeforeTarget(
+export function deleteNodeFromTree(
   root: ComponentNode,
-  targetSiblingId: string,
-  nodeToInsert: ComponentNode,
-): { nextRoot: ComponentNode; inserted: boolean } {
-  const idx = root.children.findIndex((c) => c.id === targetSiblingId);
-  if (idx !== -1) {
-    const nextChildren = [...root.children];
-    nextChildren.splice(idx, 0, nodeToInsert);
-    return { nextRoot: { ...root, children: nextChildren }, inserted: true };
-  }
-
-  let inserted = false;
-  const nextChildren = root.children.map((child) => {
-    if (inserted) return child;
-    const res = insertBeforeTarget(child, targetSiblingId, nodeToInsert);
-    if (res.inserted) {
-      inserted = true;
-      return res.nextRoot;
-    }
-    return child;
-  });
-
-  return { nextRoot: { ...root, children: nextChildren }, inserted };
+  id: string,
+): ComponentNode {
+  return removeNodeFromTree(root, id).nextRoot;
 }
 
-/**
- * Moves an existing non-root node either into a container/section (`drop-{containerId}`)
- * or right before another node (`node-{targetId}`).
- */
 export function moveNodeInTree(
   root: ComponentNode,
   sourceNodeId: string,
   dropTargetId: string,
 ): ComponentNode {
-  if (sourceNodeId === root.id) return root;
-
-  // Case 1: Dropped onto a container/section droppable zone
-  if (dropTargetId.startsWith("drop-")) {
-    const targetParentId = dropTargetId.slice("drop-".length);
-    if (sourceNodeId === targetParentId) return root;
-    if (isDescendantOrSelf(root, sourceNodeId, targetParentId)) return root;
-
-    const { nextRoot: withoutSource, removed } = removeNodeWithExtract(
-      root,
-      sourceNodeId,
-    );
-    if (!removed) return root;
-    return insertNodeIntoTree(withoutSource, targetParentId, removed);
+  if (sourceNodeId === root.id || sourceNodeId === dropTargetId) {
+    return root;
   }
 
-  // Case 2: Dropped onto a specific node to reorder/place before it
-  if (dropTargetId.startsWith("node-")) {
-    const targetNodeId = dropTargetId.slice("node-".length);
-    if (sourceNodeId === targetNodeId || targetNodeId === root.id) return root;
-    if (isDescendantOrSelf(root, sourceNodeId, targetNodeId)) return root;
+  const sourceSubtree = findNodeById(root, sourceNodeId);
+  if (!sourceSubtree) return root;
 
-    const { nextRoot: withoutSource, removed } = removeNodeWithExtract(
-      root,
-      sourceNodeId,
-    );
-    if (!removed) return root;
-
-    const { nextRoot: insertedRoot, inserted } = insertBeforeTarget(
-      withoutSource,
-      targetNodeId,
-      removed,
-    );
-    return inserted ? insertedRoot : root;
+  // Prevent moving an ancestor into one of its own descendants
+  if (findNodeById(sourceSubtree, dropTargetId)) {
+    return root;
   }
 
-  return root;
+  const { nextRoot: withoutSource, removed } = removeNodeFromTree(
+    root,
+    sourceNodeId,
+  );
+  if (!removed) return root;
+
+  return insertNodeIntoTree(withoutSource, dropTargetId, removed);
 }
 
-export function getNodePath(
+export function updateNodeInTree(
   root: ComponentNode,
-  targetId: string | null,
-): ComponentNode[] {
-  if (!targetId) return [];
-  if (root.id === targetId) return [root];
-
-  for (const child of root.children) {
-    const childPath = getNodePath(child, targetId);
-    if (childPath.length > 0) {
-      return [root, ...childPath];
-    }
+  id: string,
+  updater: (node: ComponentNode) => ComponentNode,
+): ComponentNode {
+  if (root.id === id) {
+    return updater(root);
   }
-  return [];
-}
-
-export function cloneNodeWithNewIds(node: ComponentNode): ComponentNode {
+  if (root.children.length === 0) return root;
   return {
-    ...structuredClone(node),
-    id: `${node.type}-${crypto.randomUUID().slice(0, 8)}`,
-    children: node.children.map(cloneNodeWithNewIds),
-  };
-}
-
-export function cloneNodeShallowWithNewId(node: ComponentNode): ComponentNode {
-  return {
-    ...structuredClone(node),
-    id: `${node.type}-${crypto.randomUUID().slice(0, 8)}`,
-    children: [],
+    ...root,
+    children: root.children.map((child) =>
+      updateNodeInTree(child, id, updater),
+    ),
   };
 }
 
 export function clearNodeChildrenInTree(
   root: ComponentNode,
-  targetId: string,
+  id: string,
 ): ComponentNode {
-  return updateNodeInTree(root, targetId, (node) => ({
+  return updateNodeInTree(root, id, (node) => ({
     ...node,
     children: [],
   }));
@@ -296,14 +273,32 @@ export function clearNodeChildrenInTree(
 
 export function resetNodeAppearanceInTree(
   root: ComponentNode,
-  targetId: string,
+  id: string,
 ): ComponentNode {
-  return updateNodeInTree(root, targetId, (node) => {
-    const freshDefault = createNode(node.type);
-    return {
-      ...node,
-      props: freshDefault.props,
-      layout: freshDefault.layout,
-    };
-  });
+  const defaultProps: ComponentProps = {
+    backgroundColor: "#ffffff",
+    color: "#0f172a",
+    fontSize: 16,
+    borderRadius: 0,
+  };
+  return updateNodeInTree(root, id, (node) => ({
+    ...node,
+    props: { ...node.props, ...defaultProps },
+  }));
+}
+
+export function cloneNodeShallowWithNewId(node: ComponentNode): ComponentNode {
+  return {
+    ...structuredClone(node),
+    id: makeId(node.type),
+    children: [],
+  };
+}
+
+export function cloneNodeWithNewIds(node: ComponentNode): ComponentNode {
+  return {
+    ...structuredClone(node),
+    id: makeId(node.type),
+    children: node.children.map(cloneNodeWithNewIds),
+  };
 }

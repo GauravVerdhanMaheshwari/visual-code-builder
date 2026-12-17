@@ -117,3 +117,15 @@ export interface ProjectDocument {
   logicNodes: LogicFlowNode[];
   logicEdges: LogicFlowEdge[];
 }
+
+export interface ComponentProps {
+  text?: string;
+  fontSize?: number;
+  color?: string;
+  backgroundColor?: string;
+  borderRadius?: number;
+  src?: string;
+  alt?: string;
+  placeholder?: string;
+  bindField?: string;
+}

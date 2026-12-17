@@ -2,6 +2,7 @@ import type {
   ComponentNode,
   LogicFlowEdge,
   LogicFlowNode,
+  PageDocument,
   ProjectDocument,
   ServerField,
 } from "../types/editor";
@@ -12,6 +13,25 @@ export interface FullStackExportBundle {
   serverSchemas: string;
   backendRoutes: string;
   combined: string;
+}
+
+interface WiredButtonAction {
+  kind:
+    | "navigate"
+    | "popup"
+    | "alert"
+    | "notify"
+    | "api-get"
+    | "api-post"
+    | "backend-logic";
+  targetPath?: string;
+  title?: string;
+  message?: string;
+  endpoint?: string;
+  method?: string;
+  schemaCollectionName?: string;
+  mappedFieldNames?: string[];
+  handlerCode?: string;
 }
 
 function mapFieldTypeToTs(type: ServerField["type"]): string {
@@ -108,7 +128,137 @@ function formatStyleAttr(node: ComponentNode): string {
   return ` style={{ ${entries.join(", ")} }}`;
 }
 
-function renderNodeToJsx(node: ComponentNode, indentLevel: number): string {
+function resolveButtonAction(
+  buttonNode: ComponentNode,
+  project: ProjectDocument,
+): WiredButtonAction | null {
+  const triggers = project.logicNodes.filter((n) => n.data.kind === "trigger");
+  const matchedTrigger =
+    triggers.find((t) => t.data.sourceComponentId === buttonNode.id) ??
+    (buttonNode.props.text
+      ? triggers.find((t) =>
+          t.data.label
+            .toLowerCase()
+            .includes(buttonNode.props.text!.toLowerCase()),
+        )
+      : undefined);
+
+  if (!matchedTrigger) return null;
+
+  const outgoingEdges = project.logicEdges.filter(
+    (e) => e.source === matchedTrigger.id,
+  );
+  const firstTarget = outgoingEdges
+    .map((e) => project.logicNodes.find((n) => n.id === e.target))
+    .find((n): n is LogicFlowNode => Boolean(n));
+
+  if (!firstTarget) return null;
+
+  if (
+    firstTarget.data.kind === "navigate" ||
+    firstTarget.data.kind === "page"
+  ) {
+    const linkedPage = project.pages.find(
+      (p) => p.id === firstTarget.data.targetPageId,
+    );
+    const targetPath = linkedPage?.path || firstTarget.data.routePath || "/";
+    return {
+      kind: "navigate",
+      targetPath,
+    };
+  }
+
+  if (
+    firstTarget.data.kind === "popup" ||
+    firstTarget.data.kind === "alert" ||
+    firstTarget.data.kind === "notify"
+  ) {
+    return {
+      kind: firstTarget.data.kind,
+      title: firstTarget.data.title || "Notice",
+      message:
+        firstTarget.data.message || `${firstTarget.data.label} triggered`,
+    };
+  }
+
+  if (
+    firstTarget.data.kind === "api-get" ||
+    firstTarget.data.kind === "api-post" ||
+    firstTarget.data.kind === "backend-logic"
+  ) {
+    const connectedServer = project.logicEdges
+      .filter((e) => e.source === firstTarget.id || e.target === firstTarget.id)
+      .map((e) =>
+        project.logicNodes.find(
+          (n) => n.id === (e.source === firstTarget.id ? e.target : e.source),
+        ),
+      )
+      .find((n): n is LogicFlowNode => Boolean(n && n.data.kind === "server"));
+
+    const collectionName = connectedServer
+      ? `${toCamelCase(connectedServer.data.label || connectedServer.id)}Records`
+      : undefined;
+
+    const mappedFieldNames = (firstTarget.data.mappedFieldIds ?? [])
+      .map(
+        (fid) => connectedServer?.data.fields?.find((f) => f.id === fid)?.name,
+      )
+      .filter((name): name is string => Boolean(name));
+
+    return {
+      kind: firstTarget.data.kind,
+      method:
+        firstTarget.data.method ||
+        (firstTarget.data.kind === "api-get"
+          ? "GET"
+          : firstTarget.data.kind === "api-post"
+            ? "POST"
+            : "CUSTOM"),
+      endpoint: firstTarget.data.endpoint || "/api/resource",
+      schemaCollectionName: collectionName,
+      mappedFieldNames,
+      handlerCode: firstTarget.data.handlerCode,
+    };
+  }
+
+  return null;
+}
+
+function buildOnClickExpression(action: WiredButtonAction | null): string {
+  if (!action) return "";
+
+  if (action.kind === "navigate") {
+    return ` onClick={() => onNavigate(${JSON.stringify(action.targetPath || "/")})}`;
+  }
+
+  if (action.kind === "alert") {
+    return ` onClick={() => alert(${JSON.stringify(action.message || "Triggered!")})}`;
+  }
+
+  if (action.kind === "popup") {
+    return ` onClick={() => onOpenPopup({ title: ${JSON.stringify(action.title || "Popup")}, message: ${JSON.stringify(action.message || "Triggered!")} })}`;
+  }
+
+  if (action.kind === "notify") {
+    return ` onClick={() => onNotify(${JSON.stringify(action.message || "Action executed.")})}`;
+  }
+
+  if (action.kind === "api-post" && action.schemaCollectionName) {
+    const mappedList =
+      action.mappedFieldNames && action.mappedFieldNames.length > 0
+        ? action.mappedFieldNames.join(", ")
+        : "all fields";
+    return ` onClick={() => onCreateRecord(${JSON.stringify(action.schemaCollectionName)}, ${JSON.stringify(action.endpoint || "/api/resource")}, ${JSON.stringify(mappedList)})}`;
+  }
+
+  return ` onClick={() => onNotify(${JSON.stringify(`${action.method || "API"} ${action.endpoint || "/api/resource"} invoked`)})}`;
+}
+
+function renderNodeToJsx(
+  node: ComponentNode,
+  indentLevel: number,
+  project?: ProjectDocument,
+): string {
   const pad = "  ".repeat(indentLevel);
   const styleAttr = formatStyleAttr(node);
   const text = JSON.stringify(node.props.text ?? "");
@@ -116,7 +266,7 @@ function renderNodeToJsx(node: ComponentNode, indentLevel: number): string {
   switch (node.type) {
     case "section": {
       const childrenCode = node.children
-        .map((child) => renderNodeToJsx(child, indentLevel + 1))
+        .map((child) => renderNodeToJsx(child, indentLevel + 1, project))
         .join("\n");
       return childrenCode
         ? `${pad}<section${styleAttr}>\n${childrenCode}\n${pad}</section>`
@@ -124,7 +274,7 @@ function renderNodeToJsx(node: ComponentNode, indentLevel: number): string {
     }
     case "container": {
       const childrenCode = node.children
-        .map((child) => renderNodeToJsx(child, indentLevel + 1))
+        .map((child) => renderNodeToJsx(child, indentLevel + 1, project))
         .join("\n");
       return childrenCode
         ? `${pad}<div${styleAttr}>\n${childrenCode}\n${pad}</div>`
@@ -136,8 +286,11 @@ function renderNodeToJsx(node: ComponentNode, indentLevel: number): string {
       return `${pad}<p${styleAttr}>{${text}}</p>`;
     case "text":
       return `${pad}<span${styleAttr}>{${text}}</span>`;
-    case "button":
-      return `${pad}<button type="button"${styleAttr}>{${text}}</button>`;
+    case "button": {
+      const action = project ? resolveButtonAction(node, project) : null;
+      const onClickAttr = buildOnClickExpression(action);
+      return `${pad}<button type="button"${styleAttr}${onClickAttr}>{${text}}</button>`;
+    }
     case "image": {
       const src = JSON.stringify(
         node.props.src || "https://placehold.co/400x200",
@@ -240,7 +393,11 @@ export function generateBackendRoutesCode(project: ProjectDocument): string {
       )
       .filter((name): name is string => Boolean(name));
 
-    const handlerBody = (node.data.handlerCode || "// Implement handler logic")
+    const normalizedSnippet = (
+      node.data.handlerCode || "// Implement handler logic"
+    ).replace(/\bbody\b/g, "payload");
+
+    const handlerBody = normalizedSnippet
       .split("\n")
       .map((line) => `  ${line}`)
       .join("\n");
@@ -270,6 +427,20 @@ export function generateBackendRoutesCode(project: ProjectDocument): string {
   ].join("\n");
 }
 
+function getUniquePageComponentNames(
+  pages: PageDocument[],
+): Map<string, string> {
+  const counts = new Map<string, number>();
+  const map = new Map<string, string>();
+  pages.forEach((page, index) => {
+    const base = `${toPascalCase(page.name || `Page${index + 1}`)}Page`;
+    const nextCount = (counts.get(base) ?? 0) + 1;
+    counts.set(base, nextCount);
+    map.set(page.id, nextCount === 1 ? base : `${base}${nextCount}`);
+  });
+  return map;
+}
+
 export function generateReactComponentCode(
   source: ComponentNode | ProjectDocument,
   projectArg?: ProjectDocument,
@@ -277,7 +448,6 @@ export function generateReactComponentCode(
   const project = isProjectDocument(source) ? source : projectArg;
   const baseName = toPascalCase(project?.name || "GeneratedPage");
 
-  // Single-node fallback when called with a ComponentNode directly
   if (!project || !Array.isArray(project.pages) || project.pages.length === 0) {
     const root = isProjectDocument(source) ? source.root : source;
     const jsxTree = renderNodeToJsx(root, 2);
@@ -291,18 +461,26 @@ ${jsxTree}
 `;
   }
 
-  const usedNames = new Set<string>();
-  const pageComponents = project.pages.map((page, index) => {
-    let fnName = `${toPascalCase(page.name || `Page${index + 1}`)}Page`;
-    if (usedNames.has(fnName)) {
-      fnName = `${fnName}${index + 1}`;
-    }
-    usedNames.add(fnName);
+  const nameMap = getUniquePageComponentNames(project.pages);
+  const servers = project.logicNodes.filter((n) => n.data.kind === "server");
 
-    const jsxTree = renderNodeToJsx(page.root, 2);
+  const pageComponents = project.pages.map((page) => {
+    const fnName = nameMap.get(page.id) ?? "GeneratedPage";
+    const jsxTree = renderNodeToJsx(page.root, 2, project);
+
     return [
       `// Page: ${page.name} (${page.path})`,
-      `export function ${fnName}() {`,
+      `export function ${fnName}({`,
+      `  onNavigate,`,
+      `  onOpenPopup,`,
+      `  onNotify,`,
+      `  onCreateRecord,`,
+      `}: {`,
+      `  onNavigate: (path: string) => void;`,
+      `  onOpenPopup: (popup: { title: string; message: string }) => void;`,
+      `  onNotify: (msg: string) => void;`,
+      `  onCreateRecord: (collectionKey: string, endpoint: string, mappedSummary: string) => void;`,
+      `}) {`,
       `  return (`,
       jsxTree,
       `  );`,
@@ -310,29 +488,103 @@ ${jsxTree}
     ].join("\n");
   });
 
-  const renderedPages = project.pages
-    .map((page, index) => {
-      const fnName = `${toPascalCase(page.name || `Page${index + 1}`)}Page`;
-      const uniqueFn =
-        project.pages.filter(
-          (p) =>
-            `${toPascalCase(p.name || "")}Page` ===
-            `${toPascalCase(page.name || "")}Page`,
-        ).length > 1
-          ? `${fnName}${index + 1}`
-          : fnName;
-      return `      <section data-route=${JSON.stringify(page.path)}>\n        <${uniqueFn} />\n      </section>`;
+  const initialPath =
+    project.pages.find((p) => p.id === project.activePageId)?.path ||
+    project.pages[0]?.path ||
+    "/";
+
+  const navButtons = project.pages
+    .map((page) => {
+      return `        <button type="button" onClick={() => setCurrentPath(${JSON.stringify(page.path)})}>${page.name} (${page.path})</button>`;
     })
     .join("\n");
 
-  return `import React from "react";
+  const routeBranches = project.pages
+    .map((page, idx) => {
+      const fnName = nameMap.get(page.id) ?? "GeneratedPage";
+      const cond =
+        idx === 0
+          ? `currentPath === ${JSON.stringify(page.path)}`
+          : `currentPath === ${JSON.stringify(page.path)}`;
+      return `      ${cond} && <${fnName} onNavigate={setCurrentPath} onOpenPopup={setPopup} onNotify={setStatusNote} onCreateRecord={handleCreateRecord} />`;
+    })
+    .join("\n");
 
+  const storeInitLines = servers
+    .map((srv) => {
+      const collectionName = `${toCamelCase(srv.data.label || srv.id)}Records`;
+      const seed = JSON.stringify(srv.data.mockRecords ?? []);
+      return `    ${JSON.stringify(collectionName)}: ${seed},`;
+    })
+    .join("\n");
+
+  const schemaImports =
+    servers.length > 0
+      ? `import { ${servers
+          .map((srv) => `${toCamelCase(srv.data.label || srv.id)}Records`)
+          .join(", ")} } from "./schemas";\n`
+      : "";
+
+  const fallbackStoreInit =
+    servers.length > 0 ? `{\n${storeInitLines}\n  }` : `{}`;
+
+  const seedSyncLines = servers
+    .map((srv) => {
+      const collectionName = `${toCamelCase(srv.data.label || srv.id)}Records`;
+      return `    ${JSON.stringify(collectionName)}: ${collectionName},`;
+    })
+    .join("\n");
+
+  return `import React, { useState } from "react";
+${schemaImports}
 ${pageComponents.join("\n\n")}
 
 export default function ${baseName}() {
+  const [currentPath, setCurrentPath] = useState<string>(${JSON.stringify(initialPath)});
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [popup, setPopup] = useState<{ title: string; message: string } | null>(null);
+  const [recordsByCollection, setRecordsByCollection] = useState<Record<string, Array<Record<string, unknown>>>>(${
+    servers.length > 0 ? `() => ({\n${seedSyncLines}\n  })` : fallbackStoreInit
+  });
+
+  function handleCreateRecord(collectionKey: string, endpoint: string, mappedSummary: string) {
+    setRecordsByCollection((prev) => {
+      const existing = prev[collectionKey] ?? [];
+      const nextIndex = existing.length + 1;
+      const newRecord = { id: "rec_" + nextIndex, mapped: mappedSummary, createdAt: new Date().toISOString() };
+      setStatusNote(\`POST \${endpoint} added record #\${nextIndex} to \${collectionKey}\`);
+      return {
+        ...prev,
+        [collectionKey]: [...existing, newRecord],
+      };
+    });
+  }
+
   return (
     <main>
-${renderedPages}
+      <nav style={{ display: "flex", gap: 8, padding: 12, borderBottom: "1px solid #e2e8f0" }}>
+${navButtons}
+      </nav>
+      {statusNote && (
+        <div style={{ padding: "8px 12px", background: "#0f172a", color: "#34d399", fontSize: 12 }}>
+          {statusNote}
+        </div>
+      )}
+${routeBranches}
+      {popup && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ background: "#ffffff", padding: 20, borderRadius: 8, maxWidth: 400 }}>
+            <h3>{popup.title}</h3>
+            <p>{popup.message}</p>
+            <button type="button" onClick={() => setPopup(null)}>Close</button>
+          </div>
+        </div>
+      )}
+      {Object.keys(recordsByCollection).length > 0 && (
+        <pre style={{ margin: 12, padding: 12, background: "#0f172a", color: "#e2e8f0", fontSize: 12, overflow: "auto" }}>
+          {JSON.stringify(recordsByCollection, null, 2)}
+        </pre>
+      )}
     </main>
   );
 }
