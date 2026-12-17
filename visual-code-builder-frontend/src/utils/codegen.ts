@@ -217,11 +217,19 @@ function buildEndpointsBlock(
 
   return `// --- Generated Backend Endpoints & Logic ---\n${stubs.join("\n\n")}\n\n`;
 }
+function isProjectDocument(
+  input: ComponentNode | ProjectDocument,
+): input is ProjectDocument {
+  return "root" in input && "logicNodes" in input && "logicEdges" in input;
+}
 
 export function generateReactComponentCode(
-  root: ComponentNode,
-  project?: ProjectDocument,
+  source: ComponentNode | ProjectDocument,
+  projectArg?: ProjectDocument,
 ): string {
+  const project = isProjectDocument(source) ? source : projectArg;
+  const root = isProjectDocument(source) ? source.root : source;
+
   const componentName = toPascalCase(project?.name || "GeneratedPage");
   const schemasSection = project ? buildSchemasBlock(project.logicNodes) : "";
   const endpointsSection = project

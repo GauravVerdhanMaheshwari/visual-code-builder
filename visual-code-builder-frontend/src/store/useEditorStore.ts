@@ -121,6 +121,7 @@ interface EditorState {
     props: ComponentNode["props"];
     layout: ComponentNode["layout"];
   } | null;
+  copiedLogicNode: LogicFlowNode | null;
 
   setSelectedId: (id: string | null) => void;
   selectNode: (id: string | null, opts?: { multi?: boolean }) => void;
@@ -140,13 +141,19 @@ interface EditorState {
     kind: LogicNodeKind,
     position?: { x: number; y: number },
   ) => void;
-  setLogicGraph: (nodes: LogicFlowNode[], edges: LogicFlowEdge[]) => void;
+  setLogicGraph: (
+    nodes: LogicFlowNode[],
+    edges: LogicFlowEdge[],
+    opts?: { recordHistory?: boolean },
+  ) => void;
   updateLogicNodeData: (
     nodeId: string,
     patch: Partial<LogicFlowNode["data"]>,
   ) => void;
   toggleMappedField: (backendNodeId: string, fieldId: string) => void;
   addMockRecord: (serverNodeId: string) => void;
+  copySelectedLogicNode: (nodeId: string | null) => void;
+  pasteLogicNode: () => void;
   deleteLogicNode: (nodeId: string) => void;
   deleteLogicEdge: (edgeId: string) => void;
   wireButtonAction: (opts: {
@@ -221,6 +228,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   copiedNode: null,
   copiedNodes: [],
   copiedStyle: null,
+  copiedLogicNode: null,
 
   setSelectedId: (id) =>
     set({
@@ -483,14 +491,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       });
     }),
 
-  setLogicGraph: (nodes, edges) =>
-    set((state) =>
-      commitProjectChange(state, {
+  setLogicGraph: (nodes, edges, opts) =>
+    set((state) => {
+      if (opts?.recordHistory === false) {
+        return {
+          project: {
+            ...state.project,
+            logicNodes: nodes,
+            logicEdges: edges,
+          },
+        };
+      }
+      return commitProjectChange(state, {
         ...state.project,
         logicNodes: nodes,
         logicEdges: edges,
-      }),
-    ),
+      });
+    }),
 
   updateLogicNodeData: (nodeId, patch) =>
     set((state) => {
@@ -547,6 +564,55 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         { statusMessage: "Added simulated record to server schema." },
       );
     }),
+
+  copySelectedLogicNode: (nodeId) => {
+    if (!nodeId) return;
+    const found = get().project.logicNodes.find((n) => n.id === nodeId);
+    if (!found) return;
+    set({
+      copiedLogicNode: structuredClone(found),
+      statusMessage: `Copied logic node "${found.data.label}".`,
+    });
+  },
+
+  pasteLogicNode: () => {
+    const { copiedLogicNode, project } = get();
+    if (!copiedLogicNode) return;
+
+    const newId = `logic-${copiedLogicNode.data.kind}-${crypto.randomUUID().slice(0, 6)}`;
+    const clonedData = structuredClone(copiedLogicNode.data);
+
+    if (Array.isArray(clonedData.fields)) {
+      clonedData.fields = clonedData.fields.map((f) => ({
+        ...f,
+        id: `fld-${crypto.randomUUID().slice(0, 6)}`,
+      }));
+      clonedData.mappedFieldIds = [];
+    }
+
+    const pastedNode: LogicFlowNode = {
+      ...structuredClone(copiedLogicNode),
+      id: newId,
+      position: {
+        x: copiedLogicNode.position.x + 48,
+        y: copiedLogicNode.position.y + 48,
+      },
+      data: clonedData,
+    };
+
+    set((state) =>
+      commitProjectChange(
+        state,
+        {
+          ...state.project,
+          logicNodes: [...project.logicNodes, pastedNode],
+        },
+        {
+          statusMessage: `Pasted "${pastedNode.data.label}".`,
+        },
+      ),
+    );
+  },
 
   deleteLogicNode: (nodeId) =>
     set((state) =>
