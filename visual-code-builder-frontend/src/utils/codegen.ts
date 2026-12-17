@@ -302,6 +302,11 @@ function renderNodeToJsx(
       const placeholder = JSON.stringify(
         node.props.placeholder ?? "Type here...",
       );
+      const bindField = node.props.bindField?.trim();
+      if (bindField && project) {
+        const keyLiteral = JSON.stringify(bindField);
+        return `${pad}<input type="text" data-bind-field={${keyLiteral}} placeholder={${placeholder}} value={formValues[${keyLiteral}] ?? ""} onChange={(e) => onFieldChange(${keyLiteral}, e.target.value)}${styleAttr} />`;
+      }
       return `${pad}<input type="text" placeholder={${placeholder}}${styleAttr} />`;
     }
     default:
@@ -471,11 +476,15 @@ ${jsxTree}
     return [
       `// Page: ${page.name} (${page.path})`,
       `export function ${fnName}({`,
+      `  formValues,`,
+      `  onFieldChange,`,
       `  onNavigate,`,
       `  onOpenPopup,`,
       `  onNotify,`,
       `  onCreateRecord,`,
       `}: {`,
+      `  formValues: Record<string, string>;`,
+      `  onFieldChange: (field: string, value: string) => void;`,
       `  onNavigate: (path: string) => void;`,
       `  onOpenPopup: (popup: { title: string; message: string }) => void;`,
       `  onNotify: (msg: string) => void;`,
@@ -500,21 +509,9 @@ ${jsxTree}
     .join("\n");
 
   const routeBranches = project.pages
-    .map((page, idx) => {
+    .map((page) => {
       const fnName = nameMap.get(page.id) ?? "GeneratedPage";
-      const cond =
-        idx === 0
-          ? `currentPath === ${JSON.stringify(page.path)}`
-          : `currentPath === ${JSON.stringify(page.path)}`;
-      return `      ${cond} && <${fnName} onNavigate={setCurrentPath} onOpenPopup={setPopup} onNotify={setStatusNote} onCreateRecord={handleCreateRecord} />`;
-    })
-    .join("\n");
-
-  const storeInitLines = servers
-    .map((srv) => {
-      const collectionName = `${toCamelCase(srv.data.label || srv.id)}Records`;
-      const seed = JSON.stringify(srv.data.mockRecords ?? []);
-      return `    ${JSON.stringify(collectionName)}: ${seed},`;
+      return `      currentPath === ${JSON.stringify(page.path)} && <${fnName} formValues={formValues} onFieldChange={handleFieldChange} onNavigate={setCurrentPath} onOpenPopup={setPopup} onNotify={setStatusNote} onCreateRecord={handleCreateRecord} />`;
     })
     .join("\n");
 
@@ -524,9 +521,6 @@ ${jsxTree}
           .map((srv) => `${toCamelCase(srv.data.label || srv.id)}Records`)
           .join(", ")} } from "./schemas";\n`
       : "";
-
-  const fallbackStoreInit =
-    servers.length > 0 ? `{\n${storeInitLines}\n  }` : `{}`;
 
   const seedSyncLines = servers
     .map((srv) => {
@@ -541,17 +535,27 @@ ${pageComponents.join("\n\n")}
 
 export default function ${baseName}() {
   const [currentPath, setCurrentPath] = useState<string>(${JSON.stringify(initialPath)});
+  const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [popup, setPopup] = useState<{ title: string; message: string } | null>(null);
   const [recordsByCollection, setRecordsByCollection] = useState<Record<string, Array<Record<string, unknown>>>>(${
-    servers.length > 0 ? `() => ({\n${seedSyncLines}\n  })` : fallbackStoreInit
+    servers.length > 0 ? `() => ({\n${seedSyncLines}\n  })` : `{}`
   });
+
+  function handleFieldChange(field: string, value: string) {
+    setFormValues((prev) => ({ ...prev, [field]: value }));
+  }
 
   function handleCreateRecord(collectionKey: string, endpoint: string, mappedSummary: string) {
     setRecordsByCollection((prev) => {
       const existing = prev[collectionKey] ?? [];
       const nextIndex = existing.length + 1;
-      const newRecord = { id: "rec_" + nextIndex, mapped: mappedSummary, createdAt: new Date().toISOString() };
+      const newRecord: Record<string, unknown> = {
+        id: "rec_" + nextIndex,
+        ...formValues,
+        mapped: mappedSummary,
+        createdAt: new Date().toISOString(),
+      };
       setStatusNote(\`POST \${endpoint} added record #\${nextIndex} to \${collectionKey}\`);
       return {
         ...prev,
