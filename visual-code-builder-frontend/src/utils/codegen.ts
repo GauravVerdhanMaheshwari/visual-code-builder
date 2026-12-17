@@ -6,6 +6,14 @@ import type {
   ServerField,
 } from "../types/editor";
 
+export interface FullStackExportBundle {
+  projectName: string;
+  reactComponent: string;
+  serverSchemas: string;
+  backendRoutes: string;
+  combined: string;
+}
+
 function mapFieldTypeToTs(type: ServerField["type"]): string {
   switch (type) {
     case "number":
@@ -28,7 +36,18 @@ function toPascalCase(raw: string): string {
     .filter(Boolean)
     .map((part) => part[0].toUpperCase() + part.slice(1))
     .join("");
-  return cleaned || "SchemaModel";
+  return cleaned || "GeneratedModule";
+}
+
+function toCamelCase(raw: string): string {
+  const pascal = toPascalCase(raw);
+  return pascal.charAt(0).toLowerCase() + pascal.slice(1);
+}
+
+function isProjectDocument(
+  input: ComponentNode | ProjectDocument,
+): input is ProjectDocument {
+  return "root" in input && "logicNodes" in input && "logicEdges" in input;
 }
 
 function buildInlineStyleEntries(node: ComponentNode): string[] {
@@ -137,77 +156,105 @@ function renderNodeToJsx(node: ComponentNode, indentLevel: number): string {
   }
 }
 
-function buildSchemasBlock(logicNodes: LogicFlowNode[]): string {
-  const servers = logicNodes.filter((n) => n.data.kind === "server");
-  if (servers.length === 0) return "";
+export function generateServerSchemasCode(project: ProjectDocument): string {
+  const servers = project.logicNodes.filter((n) => n.data.kind === "server");
+  if (servers.length === 0) {
+    return `// No Server / Schema shapes defined in "${project.name}".\nexport {};\n`;
+  }
 
-  const interfaces = servers.map((srv) => {
-    const typeName = toPascalCase(srv.data.label || srv.id);
+  const blocks = servers.map((srv) => {
+    const modelName = toPascalCase(srv.data.label || srv.id);
+    const collectionName = `${toCamelCase(srv.data.label || srv.id)}Records`;
     const fields = srv.data.fields ?? [];
-    const lines =
+
+    const propLines =
       fields.length > 0
         ? fields.map((f) => {
             const opt = f.required ? "" : "?";
             return `  ${f.name}${opt}: ${mapFieldTypeToTs(f.type)};`;
           })
-        : ["  // No fields defined"];
+        : ["  // Add fields in VisualForge Server / Schema inspector"];
 
-    return `export interface ${typeName} {\n${lines.join("\n")}\n}`;
+    const requiredNames = fields
+      .filter((f) => f.required)
+      .map((f) => JSON.stringify(f.name));
+
+    const seedJson = JSON.stringify(srv.data.mockRecords ?? [], null, 2);
+
+    return [
+      `export interface ${modelName} {`,
+      ...propLines,
+      `}`,
+      ``,
+      `export const ${modelName}RequiredFields = [${requiredNames.join(", ")}] as const;`,
+      ``,
+      `export const ${collectionName}: ${modelName}[] = ${seedJson};`,
+    ].join("\n");
   });
 
-  return `// --- Generated Server Schemas ---\n${interfaces.join("\n\n")}\n\n`;
+  return `// Auto-generated Server Schemas for ${project.name}\n\n${blocks.join("\n\n")}\n`;
 }
 
-function buildEndpointsBlock(
-  logicNodes: LogicFlowNode[],
-  logicEdges: LogicFlowEdge[],
-): string {
-  const backends = logicNodes.filter(
+export function generateBackendRoutesCode(project: ProjectDocument): string {
+  const backends = project.logicNodes.filter(
     (n) =>
       n.data.kind === "api-get" ||
       n.data.kind === "api-post" ||
       n.data.kind === "backend-logic",
   );
-  if (backends.length === 0) return "";
 
-  const stubs = backends.map((node) => {
-    const method =
+  if (backends.length === 0) {
+    return `// No GET / POST / Backend Logic shapes defined in "${project.name}".\nexport {};\n`;
+  }
+
+  const routeEntries = backends.map((node, idx) => {
+    const method = (
       node.data.method ||
       (node.data.kind === "api-get"
         ? "GET"
         : node.data.kind === "api-post"
           ? "POST"
-          : "CUSTOM");
-    const route = node.data.endpoint || "/api/resource";
-    const connectedServer = logicEdges
-      .filter((e) => e.source === node.id || e.target === node.id)
+          : "CUSTOM")
+    ).toLowerCase();
+    const endpoint = node.data.endpoint || `/api/resource-${idx + 1}`;
+    const fnName = `${method}_${toCamelCase(node.data.label || node.id)}`;
+
+    const connectedServer = project.logicEdges
+      .filter(
+        (e: LogicFlowEdge) => e.source === node.id || e.target === node.id,
+      )
       .map((e) =>
-        logicNodes.find(
+        project.logicNodes.find(
           (n) => n.id === (e.source === node.id ? e.target : e.source),
         ),
       )
       .find((n): n is LogicFlowNode => Boolean(n && n.data.kind === "server"));
 
-    const mappedNames = (node.data.mappedFieldIds ?? [])
+    const schemaType = connectedServer
+      ? toPascalCase(connectedServer.data.label || connectedServer.id)
+      : "Record<string, unknown>";
+
+    const mappedFields = (node.data.mappedFieldIds ?? [])
       .map(
         (fid) => connectedServer?.data.fields?.find((f) => f.id === fid)?.name,
       )
       .filter((name): name is string => Boolean(name));
 
-    const handlerBody = (node.data.handlerCode || "// Handler logic")
+    const handlerBody = (node.data.handlerCode || "// Implement handler logic")
       .split("\n")
       .map((line) => `  ${line}`)
       .join("\n");
 
     return [
-      `// [${method}] ${route} (${node.data.label})`,
+      `// Route: [${method.toUpperCase()}] ${endpoint}`,
       connectedServer
-        ? `// Connected Schema: ${connectedServer.data.label}`
+        ? `// Schema: ${connectedServer.data.label} (${schemaType})`
+        : `// Schema: unlinked`,
+      mappedFields.length > 0
+        ? `// Mapped Fields: ${mappedFields.join(", ")}`
         : null,
-      mappedNames.length > 0
-        ? `// Mapped Fields: ${mappedNames.join(", ")}`
-        : null,
-      `export async function handle${toPascalCase(`${method}_${node.data.label}`)}(input?: Record<string, unknown>) {`,
+      `export async function ${fnName}(req: { body?: Partial<${schemaType}>; query?: Record<string, string> }) {`,
+      `  const payload = req.body ?? {};`,
       handlerBody,
       `}`,
     ]
@@ -215,12 +262,12 @@ function buildEndpointsBlock(
       .join("\n");
   });
 
-  return `// --- Generated Backend Endpoints & Logic ---\n${stubs.join("\n\n")}\n\n`;
-}
-function isProjectDocument(
-  input: ComponentNode | ProjectDocument,
-): input is ProjectDocument {
-  return "root" in input && "logicNodes" in input && "logicEdges" in input;
+  return [
+    `// Auto-generated Backend Route Handlers for ${project.name}`,
+    ``,
+    ...routeEntries,
+    ``,
+  ].join("\n");
 }
 
 export function generateReactComponentCode(
@@ -228,21 +275,88 @@ export function generateReactComponentCode(
   projectArg?: ProjectDocument,
 ): string {
   const project = isProjectDocument(source) ? source : projectArg;
-  const root = isProjectDocument(source) ? source.root : source;
+  const baseName = toPascalCase(project?.name || "GeneratedPage");
 
-  const componentName = toPascalCase(project?.name || "GeneratedPage");
-  const schemasSection = project ? buildSchemasBlock(project.logicNodes) : "";
-  const endpointsSection = project
-    ? buildEndpointsBlock(project.logicNodes, project.logicEdges)
-    : "";
-  const jsxTree = renderNodeToJsx(root, 2);
+  // Single-node fallback when called with a ComponentNode directly
+  if (!project || !Array.isArray(project.pages) || project.pages.length === 0) {
+    const root = isProjectDocument(source) ? source.root : source;
+    const jsxTree = renderNodeToJsx(root, 2);
+    return `import React from "react";
 
-  return `import React from "react";
-
-${schemasSection}${endpointsSection}export default function ${componentName}() {
+export default function ${baseName}() {
   return (
 ${jsxTree}
   );
 }
 `;
+  }
+
+  const usedNames = new Set<string>();
+  const pageComponents = project.pages.map((page, index) => {
+    let fnName = `${toPascalCase(page.name || `Page${index + 1}`)}Page`;
+    if (usedNames.has(fnName)) {
+      fnName = `${fnName}${index + 1}`;
+    }
+    usedNames.add(fnName);
+
+    const jsxTree = renderNodeToJsx(page.root, 2);
+    return [
+      `// Page: ${page.name} (${page.path})`,
+      `export function ${fnName}() {`,
+      `  return (`,
+      jsxTree,
+      `  );`,
+      `}`,
+    ].join("\n");
+  });
+
+  const renderedPages = project.pages
+    .map((page, index) => {
+      const fnName = `${toPascalCase(page.name || `Page${index + 1}`)}Page`;
+      const uniqueFn =
+        project.pages.filter(
+          (p) =>
+            `${toPascalCase(p.name || "")}Page` ===
+            `${toPascalCase(page.name || "")}Page`,
+        ).length > 1
+          ? `${fnName}${index + 1}`
+          : fnName;
+      return `      <section data-route=${JSON.stringify(page.path)}>\n        <${uniqueFn} />\n      </section>`;
+    })
+    .join("\n");
+
+  return `import React from "react";
+
+${pageComponents.join("\n\n")}
+
+export default function ${baseName}() {
+  return (
+    <main>
+${renderedPages}
+    </main>
+  );
+}
+`;
+}
+
+export function generateFullStackExport(
+  project: ProjectDocument,
+): FullStackExportBundle {
+  const reactComponent = generateReactComponentCode(project.root, project);
+  const serverSchemas = generateServerSchemasCode(project);
+  const backendRoutes = generateBackendRoutesCode(project);
+
+  const combined = [
+    `// === 1. REACT COMPONENT ===\n${reactComponent.trim()}`,
+    `// === 2. SERVER SCHEMAS ===\n${serverSchemas.trim()}`,
+    `// === 3. BACKEND ROUTES ===\n${backendRoutes.trim()}`,
+  ].join("\n\n");
+
+  return {
+    projectName: project.name,
+    reactComponent,
+    serverSchemas,
+    backendRoutes,
+    combined,
+  };
 }
