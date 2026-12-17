@@ -3,15 +3,36 @@ import { useEditorStore } from "../store/useEditorStore";
 import type { ComponentNode, LayoutMode } from "../types/editor";
 import { findNodeById, getNodePath } from "../utils/tree";
 
-export const PropertiesPanel: React.FC = () => {
+interface PropertiesPanelProps {
+  selectedId?: string | null;
+  selectedIds?: string[];
+  onDelete?: (id: string) => void;
+}
+
+export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
+  selectedId: propSelectedId,
+  selectedIds: propSelectedIds,
+  onDelete,
+}) => {
   const root = useEditorStore((s) => s.project.root);
-  const selectedId = useEditorStore((s) => s.selectedId);
+  const storeSelectedId = useEditorStore((s) => s.selectedId);
+  const storeSelectedIds = useEditorStore((s) => s.selectedIds);
   const setSelectedId = useEditorStore((s) => s.setSelectedId);
+  const deleteNode = useEditorStore((s) => s.deleteNode);
   const updateNodeProps = useEditorStore((s) => s.updateNodeProps);
   const updateNodeLayout = useEditorStore((s) => s.updateNodeLayout);
 
-  const selectedNode: ComponentNode | null = findNodeById(root, selectedId);
-  const path = getNodePath(root, selectedId);
+  const selectedIds = propSelectedIds ?? storeSelectedIds;
+  const activeSelectedId =
+    propSelectedId !== undefined
+      ? propSelectedId
+      : (selectedIds[selectedIds.length - 1] ?? storeSelectedId);
+
+  const selectedNode: ComponentNode | null = findNodeById(
+    root,
+    activeSelectedId,
+  );
+  const path = getNodePath(root, activeSelectedId);
 
   if (!selectedNode) {
     return (
@@ -28,14 +49,40 @@ export const PropertiesPanel: React.FC = () => {
     type === "text" ||
     type === "button";
   const isContainer = type === "container" || type === "section";
+  const isRoot = id === root.id;
+
+  const handleDelete = () => {
+    if (isRoot) return;
+    if (onDelete) {
+      onDelete(id);
+    } else {
+      deleteNode(id);
+    }
+  };
 
   return (
     <aside className="w-72 shrink-0 border-l border-slate-200 bg-white p-4 space-y-4 overflow-y-auto">
-      <div>
-        <span className="text-[11px] font-mono uppercase text-blue-600">
-          {type}
-        </span>
-        <h2 className="text-sm font-semibold text-slate-900">Properties</h2>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <span className="text-[11px] font-mono uppercase text-blue-600">
+            {type}
+          </span>
+          <h2 className="text-sm font-semibold text-slate-900">Properties</h2>
+          {selectedIds.length > 1 && (
+            <p className="text-[11px] text-blue-600">
+              {selectedIds.length} selected
+            </p>
+          )}
+        </div>
+        {!isRoot && (
+          <button
+            type="button"
+            onClick={handleDelete}
+            className="rounded border border-red-200 bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-100"
+          >
+            Delete
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500 bg-slate-50 rounded p-2 border border-slate-200">

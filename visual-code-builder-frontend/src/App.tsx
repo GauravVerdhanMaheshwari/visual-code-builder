@@ -1,55 +1,52 @@
-import React, { useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { CanvasRenderer } from "./components/CanvasRenderer";
 import { ComponentLibrary } from "./components/ComponentLibrary";
-import { LogicEditor } from "./components/LogicEditor";
+import { CanvasRenderer } from "./components/CanvasRenderer";
 import { PropertiesPanel } from "./components/PropertiesPanel";
+import { LogicEditor } from "./components/LogicEditor";
 import {
   useEditorStore,
   type PreviewViewport,
   type QuickButtonActionKind,
 } from "./store/useEditorStore";
-import type { ComponentNode, ComponentType } from "./types/editor";
-import { generateReactComponentCode } from "./utils/codegen";
+import type { ComponentType } from "./types/editor";
+import { generateFullStackExport } from "./utils/codegen";
 import { findNodeById } from "./utils/tree";
 
+type ExportTab = "react" | "schemas" | "routes" | "all";
+
 const VIEWPORT_WIDTHS: Record<PreviewViewport, string> = {
-  desktop: "max-w-5xl",
-  tablet: "max-w-3xl",
-  mobile: "max-w-sm",
+  desktop: "w-full max-w-5xl",
+  tablet: "w-full max-w-2xl",
+  mobile: "w-full max-w-sm",
 };
 
-function collectPageButtons(
-  node: ComponentNode,
+function collectButtonNodes(
+  node: ReturnType<typeof useEditorStore.getState>["project"]["root"],
 ): Array<{ id: string; label: string }> {
   const list: Array<{ id: string; label: string }> = [];
   if (node.type === "button") {
     list.push({ id: node.id, label: node.props.text || node.id });
   }
   for (const child of node.children) {
-    list.push(...collectPageButtons(child));
+    list.push(...collectButtonNodes(child));
   }
   return list;
 }
 
-export default function App() {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [activeDragLabel, setActiveDragLabel] = useState<string | null>(null);
-  const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
-  const [codeCopied, setCodeCopied] = useState(false);
-  const [isToolbarExpanded, setIsToolbarExpanded] = useState(false);
-  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
-  const [isQuickLogicOpen, setIsQuickLogicOpen] = useState(true);
-
+export function App() {
   const project = useEditorStore((s) => s.project);
+  const past = useEditorStore((s) => s.past);
+  const future = useEditorStore((s) => s.future);
   const selectedId = useEditorStore((s) => s.selectedId);
   const selectedIds = useEditorStore((s) => s.selectedIds);
   const editorMode = useEditorStore((s) => s.editorMode);
@@ -57,66 +54,94 @@ export default function App() {
   const previewViewport = useEditorStore((s) => s.previewViewport);
   const statusMessage = useEditorStore((s) => s.statusMessage);
   const popupModal = useEditorStore((s) => s.popupModal);
-  const pastCount = useEditorStore((s) => s.past.length);
-  const futureCount = useEditorStore((s) => s.future.length);
 
-  const selectNode = useEditorStore((s) => s.selectNode);
+  const setSelectedId = useEditorStore((s) => s.setSelectedId);
   const setEditorMode = useEditorStore((s) => s.setEditorMode);
   const setIsPreview = useEditorStore((s) => s.setIsPreview);
   const setPreviewViewport = useEditorStore((s) => s.setPreviewViewport);
   const setProjectName = useEditorStore((s) => s.setProjectName);
+  const clearStatus = useEditorStore((s) => s.clearStatus);
+  const closePopupModal = useEditorStore((s) => s.closePopupModal);
+
   const setActivePage = useEditorStore((s) => s.setActivePage);
   const addPage = useEditorStore((s) => s.addPage);
   const renamePage = useEditorStore((s) => s.renamePage);
   const deletePage = useEditorStore((s) => s.deletePage);
-  const closePopupModal = useEditorStore((s) => s.closePopupModal);
   const wireButtonAction = useEditorStore((s) => s.wireButtonAction);
+  const runLogicForTrigger = useEditorStore((s) => s.runLogicForTrigger);
+
   const newProject = useEditorStore((s) => s.newProject);
   const addComponent = useEditorStore((s) => s.addComponent);
   const moveComponent = useEditorStore((s) => s.moveComponent);
+  const deleteNode = useEditorStore((s) => s.deleteNode);
+  const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
+  const copySelectedNode = useEditorStore((s) => s.copySelectedNode);
+  const pasteNode = useEditorStore((s) => s.pasteNode);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const saveProject = useEditorStore((s) => s.saveProject);
   const loadSavedProject = useEditorStore((s) => s.loadSavedProject);
   const importProjectJson = useEditorStore((s) => s.importProjectJson);
   const resetProject = useEditorStore((s) => s.resetProject);
-  const copiedNode = useEditorStore((s) => s.copiedNode);
-  const copiedNodes = useEditorStore((s) => s.copiedNodes);
-  const copiedStyle = useEditorStore((s) => s.copiedStyle);
-  const copySelectedNode = useEditorStore((s) => s.copySelectedNode);
-  const pasteNode = useEditorStore((s) => s.pasteNode);
-  const selectiveDelete = useEditorStore((s) => s.selectiveDelete);
-  const runLogicForTrigger = useEditorStore((s) => s.runLogicForTrigger);
 
-  const pageButtons = collectPageButtons(project.root);
-  const [quickButtonId, setQuickButtonId] = useState<string>(
-    pageButtons[0]?.id ?? "hero-button",
-  );
+  const [activeDragLabel, setActiveDragLabel] = useState<string | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportTab, setExportTab] = useState<ExportTab>("all");
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [editingPageName, setEditingPageName] = useState("");
+
+  const [quickBtnId, setQuickBtnId] = useState<string>("hero-button");
   const [quickActionKind, setQuickActionKind] =
     useState<QuickButtonActionKind>("navigate");
-  const [quickTargetPageId, setQuickTargetPageId] = useState<string>(
-    project.pages.find((p) => p.id !== project.activePageId)?.id ??
-      project.pages[0]?.id ??
-      "page-about",
+  const [quickTargetPageId, setQuickTargetPageId] = useState<string>("");
+  const [quickTitle, setQuickTitle] = useState<string>("Popup Notice");
+  const [quickMessage, setQuickMessage] = useState<string>(
+    "Triggered via VisualForge!",
   );
-  const [quickTitle, setQuickTitle] = useState("Popup Notice");
-  const [quickMessage, setQuickMessage] = useState("Button clicked!");
+
+  const buttonTargets = collectButtonNodes(project.root);
+  const activePage =
+    project.pages.find((p) => p.id === project.activePageId) ??
+    project.pages[0];
+
+  useEffect(() => {
+    if (
+      buttonTargets.length > 0 &&
+      !buttonTargets.some((b) => b.id === quickBtnId)
+    ) {
+      setQuickBtnId(buttonTargets[0].id);
+    }
+  }, [buttonTargets, quickBtnId]);
+
+  useEffect(() => {
+    const otherPages = project.pages.filter(
+      (p) => p.id !== project.activePageId,
+    );
+    const fallbackId = otherPages[0]?.id ?? project.pages[0]?.id ?? "";
+    if (!quickTargetPageId && fallbackId) {
+      setQuickTargetPageId(fallbackId);
+    }
+  }, [project.pages, project.activePageId, quickTargetPageId]);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(PointerSensor, {
+      activationConstraint: { distance: 6 },
+    }),
   );
 
-  React.useEffect(() => {
-    if (
-      pageButtons.length > 0 &&
-      !pageButtons.some((b) => b.id === quickButtonId)
-    ) {
-      setQuickButtonId(pageButtons[0].id);
-    }
-  }, [pageButtons, quickButtonId]);
+  useEffect(() => {
+    if (!statusMessage) return;
+    const timer = window.setTimeout(() => clearStatus(), 4000);
+    return () => window.clearTimeout(timer);
+  }, [statusMessage, clearStatus]);
 
-  React.useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (editorMode !== "design") return;
+
       const target = e.target as HTMLElement | null;
       const isTyping =
         target &&
@@ -126,215 +151,276 @@ export default function App() {
           target.isContentEditable);
       if (isTyping) return;
 
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod) {
-        if (
-          editorMode === "design" &&
-          (e.key === "Delete" || e.key === "Backspace")
-        ) {
-          const primaryTarget =
-            selectedId ??
-            selectedIds.find((id) => id !== project.root.id) ??
-            null;
-          if (primaryTarget && primaryTarget !== project.root.id) {
-            e.preventDefault();
-            selectiveDelete(primaryTarget, "node");
-          }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redo();
+        } else {
+          undo();
         }
         return;
       }
 
-      if (e.key.toLowerCase() === "c") {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
         e.preventDefault();
-        copySelectedNode("subtree");
-      } else if (e.key.toLowerCase() === "v") {
+        copySelectedNode(e.shiftKey ? "self-only" : "subtree");
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") {
         e.preventDefault();
         pasteNode();
-      } else if (e.key.toLowerCase() === "z" && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-      } else if (
-        e.key.toLowerCase() === "y" ||
-        (e.key.toLowerCase() === "z" && e.shiftKey)
-      ) {
-        e.preventDefault();
-        redo();
+        return;
+      }
+
+      if (e.key === "Delete" || e.key === "Backspace") {
+        const targets =
+          selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : [];
+        if (targets.length > 0) {
+          e.preventDefault();
+          selectiveDelete(targets[targets.length - 1], "node");
+        }
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     editorMode,
+    selectedId,
+    selectedIds,
+    selectiveDelete,
     copySelectedNode,
     pasteNode,
     undo,
     redo,
-    selectiveDelete,
-    selectedId,
-    selectedIds,
-    project.root.id,
   ]);
 
-  const activePage =
-    project.pages.find((p) => p.id === project.activePageId) ??
-    project.pages[0];
-  const selectedNode = findNodeById(project.root, selectedId);
+  const handleDragStart = useCallback(
+    (event: DragStartEvent) => {
+      const data = event.active.data.current as
+        | {
+            source?: "library" | "canvas";
+            componentType?: ComponentType;
+            nodeId?: string;
+          }
+        | undefined;
 
-  const handleAdd = (type: ComponentType) => {
-    const parentId =
-      selectedNode &&
-      (selectedNode.type === "container" || selectedNode.type === "section")
-        ? selectedNode.id
-        : project.root.id;
-    addComponent(type, parentId);
-  };
+      if (data?.source === "library" && data.componentType) {
+        setActiveDragLabel(`+ ${data.componentType}`);
+      } else if (data?.source === "canvas" && data.nodeId) {
+        const found = findNodeById(project.root, data.nodeId);
+        setActiveDragLabel(found ? `Move ${found.type}` : "Move node");
+      }
+    },
+    [project.root],
+  );
 
-  const handleDragStart = (event: DragStartEvent) => {
-    const data = event.active.data.current as
-      | { source: "library"; componentType: ComponentType }
-      | { source: "canvas"; nodeId: string }
-      | undefined;
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      setActiveDragLabel(null);
+      const { active, over } = event;
+      if (!over) return;
 
-    if (!data) return;
-    if (data.source === "library") {
-      setActiveDragLabel(`+ ${data.componentType}`);
-    } else {
-      const node = findNodeById(project.root, data.nodeId);
-      setActiveDragLabel(node ? `Move ${node.type}` : "Move component");
+      const overId = String(over.id);
+      if (!overId.startsWith("drop-")) return;
+      const dropTargetId = overId.replace(/^drop-/, "");
+
+      const data = active.data.current as
+        | {
+            source?: "library" | "canvas";
+            componentType?: ComponentType;
+            nodeId?: string;
+          }
+        | undefined;
+
+      if (data?.source === "library" && data.componentType) {
+        addComponent(data.componentType, dropTargetId);
+      } else if (data?.source === "canvas" && data.nodeId) {
+        if (data.nodeId !== dropTargetId) {
+          moveComponent(data.nodeId, dropTargetId);
+        }
+      }
+    },
+    [addComponent, moveComponent],
+  );
+
+  const exportBundle = generateFullStackExport(project);
+
+  const activeExportCode =
+    exportTab === "react"
+      ? exportBundle.reactComponent
+      : exportTab === "schemas"
+        ? exportBundle.serverSchemas
+        : exportTab === "routes"
+          ? exportBundle.backendRoutes
+          : exportBundle.combined;
+
+  const activeExportFilename =
+    exportTab === "react"
+      ? "GeneratedPage.tsx"
+      : exportTab === "schemas"
+        ? "schemas.ts"
+        : exportTab === "routes"
+          ? "routes.ts"
+          : "fullstack-export.ts";
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(activeExportCode);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // Clipboard fallback ignored
     }
   };
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    setActiveDragLabel(null);
-    const { active, over } = event;
-    if (!over) return;
-
-    const data = active.data.current as
-      | { source: "library"; componentType: ComponentType }
-      | { source: "canvas"; nodeId: string }
-      | undefined;
-
-    if (!data) return;
-
-    const overId = String(over.id);
-
-    if (data.source === "library") {
-      const targetParentId = overId.startsWith("drop-")
-        ? overId.slice("drop-".length)
-        : project.root.id;
-      addComponent(data.componentType, targetParentId);
-      return;
-    }
-
-    if (data.source === "canvas") {
-      moveComponent(data.nodeId, overId);
-    }
+  const handleDownloadCode = () => {
+    const blob = new Blob([activeExportCode], {
+      type: "text/typescript;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = activeExportFilename;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(project, null, 2)], {
-      type: "application/json",
-    });
+    const jsonStr = JSON.stringify(project, null, 2);
+    const blob = new Blob([jsonStr], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(project.name || "visualforge-project")
-      .toLowerCase()
-      .replace(/\s+/g, "-")}.json`;
+    a.download = `${project.name.toLowerCase().replace(/\s+/g, "-") || "project"}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    importProjectJson(text);
-    e.target.value = "";
+  const handleConfirmImport = () => {
+    importProjectJson(importText);
+    setImportModalOpen(false);
+    setImportText("");
+  };
+
+  const handleApplyQuickLogic = (e: React.FormEvent) => {
+    e.preventDefault();
+    const matchedBtn = buttonTargets.find((b) => b.id === quickBtnId);
+    wireButtonAction({
+      buttonId: quickBtnId,
+      buttonLabel: matchedBtn?.label || quickBtnId,
+      actionKind: quickActionKind,
+      targetPageId:
+        quickActionKind === "navigate" ? quickTargetPageId : undefined,
+      title: quickActionKind === "popup" ? quickTitle : undefined,
+      message: quickActionKind !== "navigate" ? quickMessage : undefined,
+    });
   };
 
   if (isPreview) {
     return (
-      <div className="min-h-screen bg-slate-100 p-4">
-        <div className="mx-auto mb-4 flex max-w-5xl items-center justify-between rounded-lg border border-slate-200 bg-white px-4 py-2 shadow-sm">
-          <div className="flex items-center gap-2">
+      <div className="min-h-screen bg-slate-100 flex flex-col">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5 shadow-2xs">
+          <div className="flex items-center gap-3">
+            <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+              Preview
+            </span>
+            <span className="text-sm font-semibold text-slate-800">
+              {project.name}
+            </span>
+            <div className="flex items-center gap-1 border-l border-slate-200 pl-3">
+              {project.pages.map((page) => (
+                <button
+                  key={page.id}
+                  type="button"
+                  onClick={() => setActivePage(page.id)}
+                  className={`rounded px-2 py-1 text-xs font-medium ${
+                    page.id === project.activePageId
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {page.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-1">
             {(["desktop", "tablet", "mobile"] as PreviewViewport[]).map(
               (vp) => (
                 <button
                   key={vp}
                   type="button"
                   onClick={() => setPreviewViewport(vp)}
-                  className={`rounded px-2.5 py-1 text-xs font-medium capitalize ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition ${
                     previewViewport === vp
-                      ? "bg-blue-600 text-white"
-                      : "border border-slate-300 text-slate-700 hover:bg-slate-50"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   {vp}
                 </button>
               ),
             )}
-            <select
-              value={project.activePageId}
-              onChange={(e) => setActivePage(e.target.value)}
-              aria-label="Preview Page"
-              className="ml-2 rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700"
-            >
-              {project.pages.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.path})
-                </option>
-              ))}
-            </select>
-            {statusMessage && (
-              <span className="ml-2 rounded bg-blue-50 px-2 py-0.5 text-xs text-blue-700">
-                {statusMessage}
-              </span>
-            )}
           </div>
+
           <button
             type="button"
             onClick={() => setIsPreview(false)}
-            className="rounded bg-slate-900 px-3 py-1 text-xs font-medium text-white hover:bg-slate-800"
+            className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
           >
             Exit Preview
           </button>
-        </div>
+        </header>
 
-        <div
-          onClickCapture={(e) => {
-            const target = e.target as HTMLElement | null;
-            const btn = target?.closest("button");
-            if (!btn) return;
-            const nodeId = btn.dataset.nodeId;
-            runLogicForTrigger(nodeId, btn.textContent ?? undefined);
-          }}
-          className={`mx-auto ${VIEWPORT_WIDTHS[previewViewport]} rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden transition-all`}
-        >
-          <CanvasRenderer node={project.root} />
-        </div>
+        {statusMessage && (
+          <div className="bg-slate-900 px-4 py-1.5 text-center text-xs font-medium text-emerald-300">
+            {statusMessage}
+          </div>
+        )}
+
+        <main className="flex-1 p-6 flex justify-center items-start overflow-auto">
+          <div
+            onClickCapture={(e) => {
+              const target = e.target as HTMLElement | null;
+              const btn = target?.closest("button");
+              if (!btn) return;
+              runLogicForTrigger(
+                btn.dataset.nodeId,
+                btn.textContent ?? undefined,
+              );
+            }}
+            className={`mx-auto ${VIEWPORT_WIDTHS[previewViewport]} rounded-lg border border-slate-200 bg-white shadow-sm overflow-hidden transition-all`}
+          >
+            <CanvasRenderer node={project.root} />
+          </div>
+        </main>
 
         {popupModal && (
-          <div
-            onClick={closePopupModal}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-lg border border-slate-200 bg-white p-5 shadow-xl space-y-3"
-            >
-              <h3 className="text-base font-semibold text-slate-900">
-                {popupModal.title}
-              </h3>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-slate-900">
+                  {popupModal.title}
+                </h3>
+                <button
+                  type="button"
+                  onClick={closePopupModal}
+                  className="text-slate-400 hover:text-slate-600"
+                >
+                  ✕
+                </button>
+              </div>
               <p className="text-sm text-slate-600">{popupModal.message}</p>
               <div className="flex justify-end pt-2">
                 <button
                   type="button"
                   onClick={closePopupModal}
-                  className="rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                  className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
                 >
-                  OK
+                  Close
                 </button>
               </div>
             </div>
@@ -347,475 +433,499 @@ export default function App() {
   return (
     <DndContext
       sensors={sensors}
+      collisionDetection={closestCenter}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex h-screen flex-col bg-slate-100 text-slate-900">
-        {isHeaderCollapsed ? (
-          <div className="flex h-8 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-3 text-xs">
-            <span className="font-semibold text-slate-700">
-              VisualForge — {project.name} ({activePage?.name})
+      <div className="h-screen flex flex-col bg-slate-100 text-slate-900 overflow-hidden">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="font-bold text-sm tracking-tight text-blue-600">
+              VisualForge
             </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setIsPreview(true)}
-                className="rounded bg-blue-600 px-2 py-0.5 font-medium text-white hover:bg-blue-700"
-              >
-                Preview
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsHeaderCollapsed(false)}
-                className="rounded border border-slate-300 px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Expand Header
-              </button>
-            </div>
+            <input
+              type="text"
+              value={project.name}
+              onChange={(e) => setProjectName(e.target.value)}
+              aria-label="Project name"
+              className="rounded border border-transparent px-2 py-0.5 text-sm font-medium text-slate-800 hover:border-slate-300 focus:border-blue-500 focus:outline-none"
+            />
           </div>
-        ) : (
-          <header className="shrink-0 border-b border-slate-200 bg-white">
-            <div className="flex h-11 items-center justify-between gap-2 px-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-bold tracking-tight text-slate-900 shrink-0">
-                  VisualForge
-                </span>
-                <span className="text-xs text-slate-400">/</span>
-                <input
-                  type="text"
-                  value={project.name}
-                  onChange={(e) => setProjectName(e.target.value)}
-                  aria-label="Project Name"
-                  className="rounded border border-transparent px-1.5 py-0.5 text-sm text-slate-700 hover:border-slate-200 focus:border-blue-500 focus:outline-none truncate max-w-36"
-                />
 
-                <div className="flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5">
-                  <select
-                    value={project.activePageId}
-                    onChange={(e) => setActivePage(e.target.value)}
-                    aria-label="Active Page"
-                    className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+          <div className="flex items-center gap-1 rounded-lg bg-slate-100 p-0.5">
+            <button
+              type="button"
+              onClick={() => setEditorMode("logic")}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                editorMode === "logic"
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Pages &amp; Logic
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorMode("design")}
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                editorMode === "design"
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Design
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={newProject}
+              className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              New
+            </button>
+            <button
+              type="button"
+              onClick={undo}
+              disabled={past.length === 0}
+              className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={future.length === 0}
+              className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              Redo
+            </button>
+            <span className="mx-0.5 h-4 w-px bg-slate-200" />
+            <button
+              type="button"
+              onClick={saveProject}
+              className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={loadSavedProject}
+              className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Load
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Import JSON
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Export JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCopiedCode(false);
+                setExportModalOpen(true);
+              }}
+              className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Export Code
+            </button>
+            <button
+              type="button"
+              onClick={resetProject}
+              className="rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPreview(true)}
+              className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700"
+            >
+              Preview
+            </button>
+          </div>
+        </header>
+
+        {editorMode === "design" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mr-1">
+                Pages:
+              </span>
+              {project.pages.map((page) => {
+                const isCurrent = page.id === project.activePageId;
+                return editingPageId === page.id ? (
+                  <span
+                    key={page.id}
+                    className="inline-flex items-center gap-1 rounded border border-blue-400 bg-white px-1.5 py-0.5"
                   >
-                    {project.pages.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.path})
-                      </option>
-                    ))}
-                  </select>
-                  {activePage && (
                     <input
                       type="text"
-                      value={activePage.name}
-                      onChange={(e) =>
-                        renamePage(activePage.id, e.target.value)
-                      }
-                      aria-label="Active Page Name"
-                      placeholder="Page name"
-                      className="w-24 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+                      value={editingPageName}
+                      onChange={(e) => setEditingPageName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          renamePage(
+                            page.id,
+                            editingPageName.trim() || page.name,
+                          );
+                          setEditingPageId(null);
+                        } else if (e.key === "Escape") {
+                          setEditingPageId(null);
+                        }
+                      }}
+                      className="w-24 text-xs focus:outline-none"
+                      autoFocus
                     />
-                  )}
-                  <button
-                    type="button"
-                    onClick={addPage}
-                    title="Add page"
-                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                  >
-                    + Page
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => activePage && deletePage(activePage.id)}
-                    disabled={project.pages.length <= 1}
-                    title="Delete current page"
-                    className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:pointer-events-none"
-                  >
-                    Delete Page
-                  </button>
-                </div>
-
-                <div className="flex rounded border border-slate-300 bg-slate-100 p-0.5 text-xs shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setEditorMode("logic")}
-                    className={`rounded px-2 py-0.5 font-medium ${
-                      editorMode === "logic"
-                        ? "bg-white text-slate-900 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Pages &amp; Logic
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditorMode("design")}
-                    className={`rounded px-2 py-0.5 font-medium ${
-                      editorMode === "design"
-                        ? "bg-white text-slate-900 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Design
-                  </button>
-                </div>
-
-                {statusMessage && (
-                  <span className="text-xs text-blue-700 bg-blue-50 px-2 py-0.5 rounded truncate">
-                    {statusMessage}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        renamePage(
+                          page.id,
+                          editingPageName.trim() || page.name,
+                        );
+                        setEditingPageId(null);
+                      }}
+                      className="text-[11px] font-semibold text-blue-600"
+                    >
+                      OK
+                    </button>
                   </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={undo}
-                  disabled={pastCount === 0}
-                  className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  Undo
-                </button>
-                <button
-                  type="button"
-                  onClick={redo}
-                  disabled={futureCount === 0}
-                  className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  Redo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsToolbarExpanded((prev) => !prev)}
-                  className={`rounded border px-2.5 py-1 text-xs font-medium ${
-                    isToolbarExpanded
-                      ? "border-blue-300 bg-blue-50 text-blue-700"
-                      : "border-slate-300 text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  {isToolbarExpanded ? "Hide Tools ▲" : "Tools ▼"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsPreview(true)}
-                  className="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
-                >
-                  Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsHeaderCollapsed(true)}
-                  title="Collapse header"
-                  className="rounded border border-slate-300 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  ▲
-                </button>
-              </div>
+                ) : (
+                  <div
+                    key={page.id}
+                    className={`inline-flex items-center rounded border text-xs ${
+                      isCurrent
+                        ? "border-blue-600 bg-blue-600 text-white font-medium"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActivePage(page.id)}
+                      onDoubleClick={() => {
+                        setEditingPageId(page.id);
+                        setEditingPageName(page.name);
+                      }}
+                      title="Click to switch, double-click to rename"
+                      className="px-2.5 py-0.5"
+                    >
+                      {page.name}
+                    </button>
+                    {project.pages.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => deletePage(page.id)}
+                        title={`Delete ${page.name}`}
+                        className={`pr-1.5 text-[11px] ${
+                          isCurrent
+                            ? "text-blue-100 hover:text-white"
+                            : "text-slate-400 hover:text-red-600"
+                        }`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={addPage}
+                className="rounded border border-dashed border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-600 hover:border-blue-400 hover:text-blue-600"
+              >
+                + Page
+              </button>
+              {activePage && (
+                <span className="ml-1 font-mono text-[11px] text-slate-400">
+                  {activePage.path}
+                </span>
+              )}
             </div>
 
-            {isToolbarExpanded && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Clipboard:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => copySelectedNode("subtree")}
-                    disabled={
-                      selectedIds.length === 0 ||
-                      (selectedIds.length === 1 &&
-                        selectedIds[0] === project.root.id)
-                    }
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
-                  >
-                    Copy
-                  </button>
-                  <button
-                    type="button"
-                    onClick={pasteNode}
-                    disabled={
-                      !copiedNode && copiedNodes.length === 0 && !copiedStyle
-                    }
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
-                  >
-                    Paste
-                  </button>
-                </div>
+            <form
+              onSubmit={handleApplyQuickLogic}
+              className="flex flex-wrap items-center gap-1.5 text-xs"
+            >
+              <span className="text-[11px] font-semibold text-slate-500">
+                Button Logic:
+              </span>
+              <select
+                value={quickBtnId}
+                onChange={(e) => setQuickBtnId(e.target.value)}
+                aria-label="Button to wire"
+                className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+              >
+                {buttonTargets.length === 0 ? (
+                  <option value="hero-button">No buttons on page</option>
+                ) : (
+                  buttonTargets.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
+                    </option>
+                  ))
+                )}
+              </select>
+              <select
+                value={quickActionKind}
+                onChange={(e) =>
+                  setQuickActionKind(e.target.value as QuickButtonActionKind)
+                }
+                aria-label="Action type"
+                className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+              >
+                <option value="navigate">Go to Page</option>
+                <option value="popup">Popup Modal</option>
+                <option value="alert">Alert</option>
+                <option value="notify">Status Note</option>
+              </select>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Project:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={saveProject}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={loadSavedProject}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Load
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Import JSON
-                  </button>
+              {quickActionKind === "navigate" ? (
+                <select
+                  value={quickTargetPageId}
+                  onChange={(e) => setQuickTargetPageId(e.target.value)}
+                  aria-label="Target page"
+                  className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+                >
+                  {project.pages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <>
+                  {quickActionKind === "popup" && (
+                    <input
+                      type="text"
+                      value={quickTitle}
+                      onChange={(e) => setQuickTitle(e.target.value)}
+                      placeholder="Title"
+                      className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+                    />
+                  )}
                   <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="application/json,.json"
-                    onChange={handleFileChange}
-                    className="hidden"
+                    type="text"
+                    value={quickMessage}
+                    onChange={(e) => setQuickMessage(e.target.value)}
+                    placeholder="Message"
+                    className="w-32 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
                   />
-                  <button
-                    type="button"
-                    onClick={handleExportJson}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Export JSON
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCodeCopied(false);
-                      setIsCodeModalOpen(true);
-                    }}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Export React
-                  </button>
-                  <button
-                    type="button"
-                    onClick={resetProject}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Reset
-                  </button>
-                  <button
-                    type="button"
-                    onClick={newProject}
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    New
-                  </button>
-                </div>
-              </div>
-            )}
-          </header>
+                </>
+              )}
+
+              <button
+                type="submit"
+                disabled={buttonTargets.length === 0}
+                className="rounded bg-slate-800 px-2 py-0.5 text-xs font-medium text-white hover:bg-slate-900 disabled:opacity-40"
+              >
+                Wire
+              </button>
+            </form>
+          </div>
+        )}
+
+        {statusMessage && (
+          <div className="flex items-center justify-between bg-slate-800 px-4 py-1 text-xs text-slate-100 shrink-0">
+            <span>{statusMessage}</span>
+            <button
+              type="button"
+              onClick={clearStatus}
+              className="text-slate-400 hover:text-white ml-4"
+            >
+              ✕
+            </button>
+          </div>
         )}
 
         {editorMode === "logic" ? (
           <LogicEditor />
         ) : (
           <div className="flex flex-1 overflow-hidden">
-            <ComponentLibrary onAdd={handleAdd} />
-            <div className="flex flex-1 flex-col overflow-hidden">
-              <main
-                onClick={() => selectNode(null)}
-                className="flex-1 overflow-auto p-6"
-              >
-                <div className="mx-auto max-w-4xl rounded-lg bg-white shadow-sm border border-slate-200 overflow-hidden">
-                  <CanvasRenderer node={project.root} />
-                </div>
-              </main>
+            <ComponentLibrary onAdd={(type) => addComponent(type)} />
 
-              {/* Quick Logic Connector Strip inside Design Mode */}
-              <div className="shrink-0 border-t border-slate-200 bg-white">
-                <div className="flex items-center justify-between px-4 py-1.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setIsQuickLogicOpen((prev) => !prev)}
-                    className="font-semibold text-slate-700 hover:text-blue-600"
-                  >
-                    {isQuickLogicOpen
-                      ? "Quick Button Logic ▼"
-                      : "Quick Button Logic ▲"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditorMode("logic")}
-                    className="text-xs font-medium text-indigo-600 hover:underline"
-                  >
-                    Open Full Logic &amp; Schema Graph →
-                  </button>
-                </div>
-
-                {isQuickLogicOpen && (
-                  <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-4 py-2 text-xs">
-                    <span className="text-slate-500 font-medium">Button:</span>
-                    <select
-                      value={quickButtonId}
-                      onChange={(e) => setQuickButtonId(e.target.value)}
-                      className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                    >
-                      {pageButtons.length === 0 ? (
-                        <option value="">No buttons on page</option>
-                      ) : (
-                        pageButtons.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.label} ({b.id})
-                          </option>
-                        ))
-                      )}
-                    </select>
-
-                    <span className="text-slate-500 font-medium">Action:</span>
-                    <select
-                      value={quickActionKind}
-                      onChange={(e) =>
-                        setQuickActionKind(
-                          e.target.value as QuickButtonActionKind,
-                        )
-                      }
-                      className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                    >
-                      <option value="navigate">Redirect to Page</option>
-                      <option value="popup">Popup Modal</option>
-                      <option value="alert">Browser Alert</option>
-                      <option value="notify">Status Notification</option>
-                    </select>
-
-                    {quickActionKind === "navigate" ? (
-                      <select
-                        value={quickTargetPageId}
-                        onChange={(e) => setQuickTargetPageId(e.target.value)}
-                        className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                      >
-                        {project.pages.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} ({p.path})
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <>
-                        {quickActionKind === "popup" && (
-                          <input
-                            type="text"
-                            value={quickTitle}
-                            onChange={(e) => setQuickTitle(e.target.value)}
-                            placeholder="Popup title"
-                            className="w-32 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                          />
-                        )}
-                        <input
-                          type="text"
-                          value={quickMessage}
-                          onChange={(e) => setQuickMessage(e.target.value)}
-                          placeholder="Message..."
-                          className="w-44 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                        />
-                      </>
-                    )}
-
-                    <button
-                      type="button"
-                      disabled={pageButtons.length === 0}
-                      onClick={() => {
-                        const btn = pageButtons.find(
-                          (b) => b.id === quickButtonId,
-                        );
-                        if (!btn) return;
-                        wireButtonAction({
-                          buttonId: btn.id,
-                          buttonLabel: btn.label,
-                          actionKind: quickActionKind,
-                          targetPageId: quickTargetPageId,
-                          title: quickTitle,
-                          message: quickMessage,
-                        });
-                      }}
-                      className="rounded bg-blue-600 px-3 py-1 font-medium text-white hover:bg-blue-700 disabled:opacity-40"
-                    >
-                      Connect Action
-                    </button>
-                  </div>
-                )}
+            <main
+              onClick={() => setSelectedId(null)}
+              className="flex-1 overflow-auto p-6 bg-slate-100"
+            >
+              <div className="mx-auto max-w-4xl rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden">
+                <CanvasRenderer node={project.root} />
               </div>
-            </div>
-            <PropertiesPanel />
+            </main>
+
+            <PropertiesPanel
+              selectedId={selectedId}
+              selectedIds={selectedIds}
+              onDelete={deleteNode}
+            />
           </div>
         )}
-      </div>
 
-      {isCodeModalOpen && (
-        <div
-          onClick={() => setIsCodeModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-lg border border-slate-200 bg-white shadow-xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Generated React Component (.tsx)
-              </h2>
-              <div className="flex items-center gap-2">
+        <DragOverlay>
+          {activeDragLabel ? (
+            <div className="rounded-md border border-blue-500 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 shadow-md">
+              {activeDragLabel}
+            </div>
+          ) : null}
+        </DragOverlay>
+
+        {exportModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div className="w-full max-w-3xl rounded-xl bg-white shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Export Full-Stack Code
+                  </h2>
+                  <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600">
+                    {activeExportFilename}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    {copiedCode ? "Copied!" : "Copy"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadCode}
+                    className="rounded bg-slate-800 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-900"
+                  >
+                    Download .ts
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExportModalOpen(false)}
+                    className="text-slate-400 hover:text-slate-600 ml-1"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 border-b border-slate-200 bg-slate-50 px-4 py-2">
+                {(
+                  [
+                    { id: "all", label: "Full Bundle" },
+                    { id: "react", label: "React UI" },
+                    { id: "schemas", label: "Server Schemas" },
+                    { id: "routes", label: "Backend Routes" },
+                  ] as Array<{ id: ExportTab; label: string }>
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setExportTab(tab.id);
+                      setCopiedCode(false);
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      exportTab === tab.id
+                        ? "bg-blue-600 text-white"
+                        : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <pre className="flex-1 overflow-auto bg-slate-950 p-4 text-xs text-slate-100 font-mono">
+                <code>{activeExportCode}</code>
+              </pre>
+            </div>
+          </div>
+        )}
+
+        {importModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div className="w-full max-w-xl rounded-xl bg-white shadow-xl overflow-hidden flex flex-col">
+              <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Import Project JSON
+                </h2>
                 <button
                   type="button"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(
-                      generateReactComponentCode(project),
-                    );
-                    setCodeCopied(true);
-                  }}
-                  className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() => setImportModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600"
                 >
-                  {codeCopied ? "Copied!" : "Copy Code"}
+                  ✕
                 </button>
+              </div>
+              <div className="p-4 space-y-3">
+                <textarea
+                  rows={10}
+                  value={importText}
+                  onChange={(e) => setImportText(e.target.value)}
+                  placeholder="Paste exported project JSON here..."
+                  className="w-full rounded-lg border border-slate-300 p-2.5 font-mono text-xs focus:border-blue-500 focus:outline-none"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setImportModalOpen(false)}
+                    className="rounded border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmImport}
+                    className="rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
+                  >
+                    Import
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {popupModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-semibold text-slate-900">
+                  {popupModal.title}
+                </h3>
                 <button
                   type="button"
-                  onClick={() => {
-                    const code = generateReactComponentCode(project);
-                    const blob = new Blob([code], {
-                      type: "text/plain;charset=utf-8",
-                    });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = `${
-                      (project.name || "GeneratedPage").replace(
-                        /[^a-zA-Z0-9]+/g,
-                        "",
-                      ) || "GeneratedPage"
-                    }.tsx`;
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  }}
-                  className="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
+                  onClick={closePopupModal}
+                  className="text-slate-400 hover:text-slate-600"
                 >
-                  Download .tsx
+                  ✕
                 </button>
+              </div>
+              <p className="text-sm text-slate-600">{popupModal.message}</p>
+              <div className="flex justify-end pt-2">
                 <button
                   type="button"
-                  onClick={() => setIsCodeModalOpen(false)}
-                  className="rounded border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={closePopupModal}
+                  className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
                 >
                   Close
                 </button>
               </div>
             </div>
-            <pre className="flex-1 overflow-auto bg-slate-950 p-4 text-xs text-slate-100 font-mono leading-relaxed">
-              <code>{generateReactComponentCode(project)}</code>
-            </pre>
           </div>
-        </div>
-      )}
-
-      <DragOverlay>
-        {activeDragLabel ? (
-          <div className="rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-lg">
-            {activeDragLabel}
-          </div>
-        ) : null}
-      </DragOverlay>
+        )}
+      </div>
     </DndContext>
   );
 }
+
+export default App;
