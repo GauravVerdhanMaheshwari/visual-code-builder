@@ -21,6 +21,7 @@ import {
 import type { ComponentType } from "./types/editor";
 import { generateFullStackExport } from "./utils/codegen";
 import { findNodeById } from "./utils/tree";
+import { downloadProjectZip } from "./utils/zipExporter";
 
 type ExportTab = "react" | "schemas" | "routes" | "all";
 
@@ -785,6 +786,13 @@ export function App() {
             <div className="w-full max-w-3xl rounded-xl bg-white shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
               <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => downloadProjectZip(project)}
+                    className="rounded bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700"
+                  >
+                    Download .zip
+                  </button>
                   <h2 className="text-sm font-semibold text-slate-900">
                     Export Full-Stack Code
                   </h2>
