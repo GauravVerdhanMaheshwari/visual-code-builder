@@ -7,12 +7,14 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useReactFlow,
   type Connection,
   type EdgeChangeset,
   type NodeChangeset,
   type NodeProps,
   type NodeTypes,
+  type OnSelectionChangeParams,
 } from "@xyflow/react";
 import "@xyflow/react/style.css";
 import { useEditorStore } from "../store/useEditorStore";
@@ -248,15 +250,17 @@ const LogicEditorInner: React.FC = () => {
   const logicNodes = useEditorStore((s) => s.project.logicNodes);
   const logicEdges = useEditorStore((s) => s.project.logicEdges);
   const pages = useEditorStore((s) => s.project.pages);
-  const copiedLogicNode = useEditorStore((s) => s.copiedLogicNode);
+  const copiedLogicNodes = useEditorStore((s) => s.copiedLogicNodes);
 
   const addLogicNode = useEditorStore((s) => s.addLogicNode);
   const setLogicGraph = useEditorStore((s) => s.setLogicGraph);
   const updateLogicNodeData = useEditorStore((s) => s.updateLogicNodeData);
   const toggleMappedField = useEditorStore((s) => s.toggleMappedField);
   const addMockRecord = useEditorStore((s) => s.addMockRecord);
-  const copySelectedLogicNode = useEditorStore((s) => s.copySelectedLogicNode);
-  const pasteLogicNode = useEditorStore((s) => s.pasteLogicNode);
+  const copySelectedLogicNodes = useEditorStore(
+    (s) => s.copySelectedLogicNodes,
+  );
+  const pasteLogicNodes = useEditorStore((s) => s.pasteLogicNodes);
   const deleteLogicNode = useEditorStore((s) => s.deleteLogicNode);
   const deleteLogicEdge = useEditorStore((s) => s.deleteLogicEdge);
   const renamePage = useEditorStore((s) => s.renamePage);
@@ -268,41 +272,76 @@ const LogicEditorInner: React.FC = () => {
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
 
-  const [selectedLogicNodeId, setSelectedLogicNodeId] = useState<string | null>(
-    logicNodes[0]?.id ?? null,
+  const [selectedLogicNodeIds, setSelectedLogicNodeIds] = useState<string[]>(
+    logicNodes[0] ? [logicNodes[0].id] : [],
   );
-  const [selectedLogicEdgeId, setSelectedLogicEdgeId] = useState<string | null>(
-    null,
+  const [selectedLogicEdgeIds, setSelectedLogicEdgeIds] = useState<string[]>(
+    [],
   );
 
   useEffect(() => {
-    if (
-      selectedLogicNodeId &&
-      !logicNodes.some((n) => n.id === selectedLogicNodeId)
-    ) {
-      setSelectedLogicNodeId(logicNodes[0]?.id ?? null);
-    }
-  }, [logicNodes, selectedLogicNodeId]);
+    setSelectedLogicNodeIds((prev) =>
+      prev.filter((id) => logicNodes.some((n) => n.id === id)),
+    );
+  }, [logicNodes]);
 
   useEffect(() => {
-    if (
-      selectedLogicEdgeId &&
-      !logicEdges.some((e) => e.id === selectedLogicEdgeId)
-    ) {
-      setSelectedLogicEdgeId(null);
-    }
-  }, [logicEdges, selectedLogicEdgeId]);
+    setSelectedLogicEdgeIds((prev) =>
+      prev.filter((id) => logicEdges.some((e) => e.id === id)),
+    );
+  }, [logicEdges]);
+
+  const syncNodeSelection = useCallback((ids: string[]) => {
+    setSelectedLogicNodeIds(ids);
+    setSelectedLogicEdgeIds([]);
+    useEditorStore.setState((state) => ({
+      project: {
+        ...state.project,
+        logicNodes: state.project.logicNodes.map((n) => ({
+          ...n,
+          selected: ids.includes(n.id),
+        })),
+        logicEdges: state.project.logicEdges.map((e) => ({
+          ...e,
+          selected: false,
+        })),
+      },
+    }));
+  }, []);
 
   const handlePasteAndSelect = useCallback(() => {
-    if (!copiedLogicNode) return;
-    const beforeCount = useEditorStore.getState().project.logicNodes.length;
-    pasteLogicNode();
-    const afterNodes = useEditorStore.getState().project.logicNodes;
-    if (afterNodes.length > beforeCount) {
-      setSelectedLogicNodeId(afterNodes[afterNodes.length - 1].id);
-      setSelectedLogicEdgeId(null);
+    if (copiedLogicNodes.length === 0) return;
+    const created = pasteLogicNodes();
+    if (created.length > 0) {
+      syncNodeSelection(created.map((n) => n.id));
     }
-  }, [copiedLogicNode, pasteLogicNode]);
+  }, [copiedLogicNodes, pasteLogicNodes, syncNodeSelection]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (selectedLogicNodeIds.length > 0) {
+      const idSet = new Set(selectedLogicNodeIds);
+      const nextNodes = logicNodes.filter((n) => !idSet.has(n.id));
+      const nextEdges = logicEdges.filter(
+        (e) => !idSet.has(e.source) && !idSet.has(e.target),
+      );
+      setLogicGraph(nextNodes, nextEdges);
+      setSelectedLogicNodeIds([]);
+      return;
+    }
+
+    if (selectedLogicEdgeIds.length > 0) {
+      const edgeSet = new Set(selectedLogicEdgeIds);
+      const nextEdges = logicEdges.filter((e) => !edgeSet.has(e.id));
+      setLogicGraph(logicNodes, nextEdges);
+      setSelectedLogicEdgeIds([]);
+    }
+  }, [
+    selectedLogicNodeIds,
+    selectedLogicEdgeIds,
+    logicNodes,
+    logicEdges,
+    setLogicGraph,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -315,16 +354,22 @@ const LogicEditorInner: React.FC = () => {
           target.isContentEditable);
       if (isTyping) return;
 
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        syncNodeSelection(logicNodes.map((n) => n.id));
+        return;
+      }
+
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
-        if (selectedLogicNodeId) {
+        if (selectedLogicNodeIds.length > 0) {
           e.preventDefault();
-          copySelectedLogicNode(selectedLogicNodeId);
+          copySelectedLogicNodes(selectedLogicNodeIds);
         }
         return;
       }
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") {
-        if (copiedLogicNode) {
+        if (copiedLogicNodes.length > 0) {
           e.preventDefault();
           handlePasteAndSelect();
         }
@@ -344,12 +389,12 @@ const LogicEditorInner: React.FC = () => {
       if (e.metaKey || e.ctrlKey) return;
 
       if (e.key === "Delete" || e.key === "Backspace") {
-        if (selectedLogicNodeId) {
+        if (
+          selectedLogicNodeIds.length > 0 ||
+          selectedLogicEdgeIds.length > 0
+        ) {
           e.preventDefault();
-          deleteLogicNode(selectedLogicNodeId);
-        } else if (selectedLogicEdgeId) {
-          e.preventDefault();
-          deleteLogicEdge(selectedLogicEdgeId);
+          handleDeleteSelected();
         }
       }
     };
@@ -357,15 +402,16 @@ const LogicEditorInner: React.FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
-    selectedLogicNodeId,
-    selectedLogicEdgeId,
-    copiedLogicNode,
+    logicNodes,
+    selectedLogicNodeIds,
+    selectedLogicEdgeIds,
+    copiedLogicNodes,
+    syncNodeSelection,
     handlePasteAndSelect,
-    copySelectedLogicNode,
+    handleDeleteSelected,
+    copySelectedLogicNodes,
     undo,
     redo,
-    deleteLogicNode,
-    deleteLogicEdge,
   ]);
 
   const onNodesChange = useCallback(
@@ -439,6 +485,14 @@ const LogicEditorInner: React.FC = () => {
     [logicNodes, logicEdges, setLogicGraph],
   );
 
+  const onSelectionChange = useCallback(
+    (params: OnSelectionChangeParams<LogicFlowNode, LogicFlowEdge>) => {
+      setSelectedLogicNodeIds(params.nodes.map((n) => n.id));
+      setSelectedLogicEdgeIds(params.edges.map((e) => e.id));
+    },
+    [],
+  );
+
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
@@ -460,8 +514,10 @@ const LogicEditorInner: React.FC = () => {
     [screenToFlowPosition, addLogicNode],
   );
 
+  const primarySelectedNodeId =
+    selectedLogicNodeIds[selectedLogicNodeIds.length - 1] ?? null;
   const selectedLogicNode =
-    logicNodes.find((n) => n.id === selectedLogicNodeId) ?? null;
+    logicNodes.find((n) => n.id === primarySelectedNodeId) ?? null;
 
   const buttonOptions = pages.flatMap((page) =>
     collectButtonNodes(page.root, page.name),
@@ -563,23 +619,40 @@ const LogicEditorInner: React.FC = () => {
             <span className="mx-1 h-4 w-px bg-slate-200" />
             <button
               type="button"
-              disabled={!selectedLogicNodeId}
-              onClick={() => copySelectedLogicNode(selectedLogicNodeId)}
+              disabled={selectedLogicNodeIds.length === 0}
+              onClick={() => copySelectedLogicNodes(selectedLogicNodeIds)}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             >
               Copy
+              {selectedLogicNodeIds.length > 1
+                ? ` (${selectedLogicNodeIds.length})`
+                : ""}
             </button>
             <button
               type="button"
-              disabled={!copiedLogicNode}
+              disabled={copiedLogicNodes.length === 0}
               onClick={handlePasteAndSelect}
               className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             >
               Paste
+              {copiedLogicNodes.length > 1
+                ? ` (${copiedLogicNodes.length})`
+                : ""}
             </button>
+            {(selectedLogicNodeIds.length > 0 ||
+              selectedLogicEdgeIds.length > 0) && (
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+              >
+                Delete (
+                {selectedLogicNodeIds.length + selectedLogicEdgeIds.length})
+              </button>
+            )}
           </div>
           <span className="text-xs text-slate-500">
-            Ctrl+C / Ctrl+V copy-paste · Drag &amp; Ctrl+Z undoes full move
+            Shift/Drag multi-select · Ctrl+A all · Ctrl+C/V · Ctrl+Z full move
           </span>
         </div>
 
@@ -593,25 +666,21 @@ const LogicEditorInner: React.FC = () => {
             nodes={logicNodes}
             edges={logicEdges}
             nodeTypes={NODE_TYPES}
+            selectionOnDrag
+            selectionMode={SelectionMode.Partial}
+            multiSelectionKeyCode={["Shift", "Meta", "Control"]}
             onNodesChange={onNodesChange}
             onNodeDragStart={onNodeDragStart}
             onNodeDragStop={onNodeDragStop}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
-            onNodeClick={(_, node) => {
-              setSelectedLogicNodeId(node.id);
-              setSelectedLogicEdgeId(null);
-            }}
+            onSelectionChange={onSelectionChange}
             onNodeDoubleClick={(_, node) => {
               const d = node.data as LogicFlowNodeData;
               if (d.kind === "page" && d.targetPageId) {
                 setActivePage(d.targetPageId);
                 setEditorMode("design");
               }
-            }}
-            onEdgeClick={(_, edge) => {
-              setSelectedLogicEdgeId(edge.id);
-              setSelectedLogicNodeId(null);
             }}
             fitView
           >
@@ -622,9 +691,41 @@ const LogicEditorInner: React.FC = () => {
       </div>
 
       <aside className="w-80 shrink-0 border-l border-slate-200 bg-white p-4 space-y-4 overflow-y-auto">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-          Shape &amp; Logic Inspector
-        </h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Shape &amp; Logic Inspector
+          </h2>
+          {selectedLogicNodeIds.length > 1 && (
+            <span className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700">
+              {selectedLogicNodeIds.length} selected
+            </span>
+          )}
+        </div>
+
+        {selectedLogicNodeIds.length > 1 && (
+          <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-2.5 space-y-2">
+            <p className="text-xs font-medium text-slate-800">
+              {selectedLogicNodeIds.length} nodes selected (inspecting last
+              selected)
+            </p>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => copySelectedLogicNodes(selectedLogicNodeIds)}
+                className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Copy All ({selectedLogicNodeIds.length})
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+              >
+                Delete All
+              </button>
+            </div>
+          </div>
+        )}
 
         {selectedLogicNode ? (
           <div className="space-y-3">
@@ -640,7 +741,7 @@ const LogicEditorInner: React.FC = () => {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => copySelectedLogicNode(selectedLogicNode.id)}
+                  onClick={() => copySelectedLogicNodes(selectedLogicNodeIds)}
                   className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                 >
                   Copy
@@ -1013,23 +1114,23 @@ const LogicEditorInner: React.FC = () => {
               </label>
             )}
           </div>
-        ) : selectedLogicEdgeId ? (
+        ) : selectedLogicEdgeIds.length > 0 ? (
           <div className="space-y-2">
             <p className="text-xs font-mono text-slate-500">
-              Edge: {selectedLogicEdgeId}
+              Selected Edges: {selectedLogicEdgeIds.join(", ")}
             </p>
             <button
               type="button"
-              onClick={() => deleteLogicEdge(selectedLogicEdgeId)}
+              onClick={handleDeleteSelected}
               className="rounded border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
             >
-              Delete Connection
+              Delete Connection ({selectedLogicEdgeIds.length})
             </button>
           </div>
         ) : (
           <p className="text-xs text-slate-500">
-            Drag or click a Page, GET/POST, Logic, Server, or Trigger shape to
-            inspect or edit it.
+            Drag a box across nodes, hold Shift/Ctrl+Click, or press Ctrl+A to
+            select multiple shapes.
           </p>
         )}
 

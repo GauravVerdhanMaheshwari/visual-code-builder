@@ -121,7 +121,7 @@ interface EditorState {
     props: ComponentNode["props"];
     layout: ComponentNode["layout"];
   } | null;
-  copiedLogicNode: LogicFlowNode | null;
+  copiedLogicNodes: LogicFlowNode[];
 
   setSelectedId: (id: string | null) => void;
   selectNode: (id: string | null, opts?: { multi?: boolean }) => void;
@@ -152,8 +152,8 @@ interface EditorState {
   ) => void;
   toggleMappedField: (backendNodeId: string, fieldId: string) => void;
   addMockRecord: (serverNodeId: string) => void;
-  copySelectedLogicNode: (nodeId: string | null) => void;
-  pasteLogicNode: () => void;
+  copySelectedLogicNodes: (nodeIds: string[]) => void;
+  pasteLogicNodes: () => LogicFlowNode[];
   deleteLogicNode: (nodeId: string) => void;
   deleteLogicEdge: (edgeId: string) => void;
   wireButtonAction: (opts: {
@@ -228,7 +228,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   copiedNode: null,
   copiedNodes: [],
   copiedStyle: null,
-  copiedLogicNode: null,
+  copiedLogicNodes: [],
 
   setSelectedId: (id) =>
     set({
@@ -565,53 +565,65 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       );
     }),
 
-  copySelectedLogicNode: (nodeId) => {
-    if (!nodeId) return;
-    const found = get().project.logicNodes.find((n) => n.id === nodeId);
-    if (!found) return;
+  copySelectedLogicNodes: (nodeIds) => {
+    if (nodeIds.length === 0) return;
+    const { logicNodes } = get().project;
+    const found = logicNodes.filter((n) => nodeIds.includes(n.id));
+    if (found.length === 0) return;
+
     set({
-      copiedLogicNode: structuredClone(found),
-      statusMessage: `Copied logic node "${found.data.label}".`,
+      copiedLogicNodes: structuredClone(found),
+      statusMessage:
+        found.length === 1
+          ? `Copied logic node "${found[0].data.label}".`
+          : `Copied ${found.length} logic nodes.`,
     });
   },
 
-  pasteLogicNode: () => {
-    const { copiedLogicNode, project } = get();
-    if (!copiedLogicNode) return;
+  pasteLogicNodes: () => {
+    const { copiedLogicNodes, project } = get();
+    if (copiedLogicNodes.length === 0) return [];
 
-    const newId = `logic-${copiedLogicNode.data.kind}-${crypto.randomUUID().slice(0, 6)}`;
-    const clonedData = structuredClone(copiedLogicNode.data);
+    const createdNodes: LogicFlowNode[] = copiedLogicNodes.map((srcNode) => {
+      const newId = `logic-${srcNode.data.kind}-${crypto.randomUUID().slice(0, 6)}`;
+      const clonedData = structuredClone(srcNode.data);
 
-    if (Array.isArray(clonedData.fields)) {
-      clonedData.fields = clonedData.fields.map((f) => ({
-        ...f,
-        id: `fld-${crypto.randomUUID().slice(0, 6)}`,
-      }));
-      clonedData.mappedFieldIds = [];
-    }
+      if (Array.isArray(clonedData.fields)) {
+        clonedData.fields = clonedData.fields.map((f) => ({
+          ...f,
+          id: `fld-${crypto.randomUUID().slice(0, 6)}`,
+        }));
+        clonedData.mappedFieldIds = [];
+      }
 
-    const pastedNode: LogicFlowNode = {
-      ...structuredClone(copiedLogicNode),
-      id: newId,
-      position: {
-        x: copiedLogicNode.position.x + 48,
-        y: copiedLogicNode.position.y + 48,
-      },
-      data: clonedData,
-    };
+      return {
+        ...structuredClone(srcNode),
+        id: newId,
+        position: {
+          x: srcNode.position.x + 48,
+          y: srcNode.position.y + 48,
+        },
+        data: clonedData,
+      };
+    });
 
     set((state) =>
       commitProjectChange(
         state,
         {
           ...state.project,
-          logicNodes: [...project.logicNodes, pastedNode],
+          logicNodes: [...project.logicNodes, ...createdNodes],
         },
         {
-          statusMessage: `Pasted "${pastedNode.data.label}".`,
+          statusMessage:
+            createdNodes.length === 1
+              ? `Pasted "${createdNodes[0].data.label}".`
+              : `Pasted ${createdNodes.length} logic nodes.`,
         },
       ),
     );
+
+    return createdNodes;
   },
 
   deleteLogicNode: (nodeId) =>
